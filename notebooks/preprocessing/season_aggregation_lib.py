@@ -80,13 +80,16 @@ def stem(exp, var, realm):
     return f"{exp}_{var}_{realm}_EC-Earth3_dcppA-hindcast"
 
 
-def monthly_file(exp, var, start, member, year):
+def monthly_file(exp, var, start, member, year, suffix=""):
     """File mensile dell'anno di previsione nov(year) - ott(year+1). Trova sia
     il nome CMOR ({var}_<realm>_EC-Earth3_dcppA-hindcast_s<i>-<m>_gr_<a>11-<a+1>10_1x1.nc)
     sia quello non CMOR ({var}_s<i>-<m>_<a>11-<a+1>10_1x1.nc, es. la neve di
-    SENS). None se manca, errore se i candidati sono piu' di uno."""
+    SENS). suffix: parte finale prima di '.nc' (es. '_rad' per l'albedo di
+    00-albedo_calculation, ..._1x1_rad.nc; nella stessa cartella ci sono file
+    vecchi ..._1x1.nc con un altro albedo). None se manca, errore se i
+    candidati sono piu' di uno."""
     data, _, _ = paths(exp, var)
-    found = sorted(data.glob(f"{var}_*s{start}-{member}_*{year}11-{year + 1}10_1x1.nc"))
+    found = sorted(data.glob(f"{var}_*s{start}-{member}_*{year}11-{year + 1}10_1x1{suffix}.nc"))
     if len(found) > 1:
         raise ValueError(f"piu' file per s{start} {member} {year}: {[f.name for f in found]}")
     return found[0] if found else None
@@ -136,7 +139,7 @@ def existing_realms(exp, var):
     return sorted({m.group(1) for f in run.glob(f"{exp}_{var}_*_lead*_rad_*.nc") if (m := pat.match(f.name))})
 
 
-def check_inputs(exp, var, start_years, members):
+def check_inputs(exp, var, start_years, members, suffix=""):
     """Da eseguire prima: quanti file mensili ci sono per membro, se le date
     di un file d'esempio vanno corrette, e il realm dei file gia' prodotti."""
     expected = len(start_years) * N_LEADS
@@ -145,7 +148,7 @@ def check_inputs(exp, var, start_years, members):
         n = 0
         for i in start_years:
             for k in range(N_LEADS):
-                f = monthly_file(exp, var, i, m, i + k)
+                f = monthly_file(exp, var, i, m, i + k, suffix)
                 if f is not None:
                     n += 1
                     example = example or f
@@ -168,7 +171,8 @@ def run_member(args):
     """Tutti i passaggi che dipendono da un solo membro: medie stagionali per
     inizializzazione e anno, serie per lead singolo, medie sui lead year e
     serie per membro. Ritorna una stringa di esito (processi spawn)."""
-    exp, var, realm, member, start_years = args
+    exp, var, realm, member, start_years, *rest = args
+    suffix = rest[0] if rest else ""
     _, run, out = paths(exp, var)
     run.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
@@ -178,7 +182,7 @@ def run_member(args):
         for i in start_years:
             for k in range(N_LEADS):
                 a = i + k
-                f = monthly_file(exp, var, i, member, a)
+                f = monthly_file(exp, var, i, member, a, suffix)
                 if f is None:
                     missing.append(f"s{i}/{a}")
                     continue
