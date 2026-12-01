@@ -2,7 +2,7 @@
 previsioni decadali, per lead singolo e per combinazione di lead year.
 
 Portato da decadal_tool/decadal/00-process_2025/03-decadal_season_aggregation
-(originale, fuori dal repo), con tre differenze:
+(originale, fuori dal repo), con queste differenze:
 
 1. Date: ogni file mensile viene aperto con af.fix_monthly_time. I file non
    CMOR di SENS (es. snd_s1999-r1i1p1f1_199911-200010_1x1.nc, medie mensili
