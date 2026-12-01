@@ -38,6 +38,11 @@ from scipy import stats
 from config import POST_DATA, WORK_DIR, FIG_DIR
 import albedo_functions as af
 
+# Inizio del periodo analizzato, come 03-global_bias_tas e 05-global_acc (che
+# leggono gli stessi file d'ensemble con lo stesso allineamento a ERA5) e come
+# la versione stagionale seasons/04-BIAS_seasons.
+START_DATE = "1999-09-01"
+
 
 def bootstrap_quantile_bias(sens, ctrl, ref, iterations=1000):
     """Identica alla funzione originale nel notebook (era la cella 3): logica
@@ -53,7 +58,7 @@ def bootstrap_quantile_bias(sens, ctrl, ref, iterations=1000):
     return sig_delta
 
 
-def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, bootstrap="block"):
+def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, bootstrap="block", start=START_DATE):
     """Identica alla funzione originale nel notebook (era la cella 4), stessa
     logica bit-per-bit. Unico cambiamento strutturale: 'DATA_PATH'/'OBS_PATH'/
     'era_var' erano variabili GLOBALI del notebook (invisibili a un processo
@@ -68,11 +73,14 @@ def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, boot
     stringa di esito, stampata dal notebook - stesso schema gia' in uso in
     bias_leadyears_lib.py e in tutta la pipeline cover_regression.
 
-    NOTA (comportamento preesistente, non modificato qui): nell'originale,
-    dset_ctrl_1999/dset_sens_1999/obs_1999 venivano calcolati (slice dal
-    1999) ma MAI USATI - bias e bootstrap sotto operano sulla serie temporale
-    COMPLETA. Se non era intenzionale andrebbe deciso a parte; qui il
-    comportamento e' preservato identico all'originale.
+    Periodo: dal 2026-12-01 bias, t-test e bootstrap usano solo le date da
+    `start` (default START_DATE = '1999-09-01'), come 03-global_bias_tas,
+    05-global_acc e seasons/04-BIAS_seasons. Nell'originale le serie dal 1999
+    (dset_ctrl_1999, dset_sens_1999, obs_1999) venivano calcolate ma non
+    usate, e tutto girava sulla serie COMPLETA (inizializzazioni dal 1993):
+    la Fig. 4 annuale non era confrontabile con le altre figure ne' con la
+    sua versione stagionale. start=None riproduce la serie completa. I nomi
+    dei file in uscita non cambiano (il periodo e' nell'attributo 'periodo').
 
     bootstrap: metodo per i quantili della differenza di bias SENS - CTRL.
     'block' (default) = af.block_bootstrap_quantile_bias, Goddard 2013 /
@@ -97,6 +105,13 @@ def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, boot
         obs = obs.rename({f"{era_var}": f"{var}"})
         obs = obs.sel(time=slice(dset_ctrl.time[0], dset_ctrl.time[-1]))
 
+        if start is not None:          # stesso taglio di 05-global_acc (main_script_ly)
+            dset_ctrl = dset_ctrl.sel(time=slice(start, None))
+            dset_sens = dset_sens.sel(time=slice(start, None))
+            obs = obs.sel(time=slice(start, None))
+        periodo = (f"date da {start}: {str(obs.time.values[0])[:7]} ... {str(obs.time.values[-1])[:7]}, "
+                   f"{obs.sizes['time']} tempi" if start is not None else "serie completa")
+
         bias_ctrl_time_series = dset_ctrl[var].mean("member") - obs[var]
         bias_ctrl = bias_ctrl_time_series.mean("time")
 
@@ -120,20 +135,22 @@ def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, boot
         sens_p_outfile = f"{save_path}/{exp_sens}_{var}_lead_{lead}_bias_p.nc"
         delta_outfile = f"{save_path}/delta_{var}_lead_{lead}_bias_quantile.nc"
 
-        bias_ctrl.to_dataset(name=var).to_netcdf(ctrl_outfile)
-        bias_sens.to_dataset(name=var).to_netcdf(sens_outfile)
-        ctrl_p_value.to_netcdf(ctrl_p_outfile)
-        sens_p_value.to_netcdf(sens_p_outfile)
-        delta.to_netcdf(delta_outfile)
+        attrs = {"periodo": periodo}
+        bias_ctrl.to_dataset(name=var).assign_attrs(attrs).to_netcdf(ctrl_outfile)
+        bias_sens.to_dataset(name=var).assign_attrs(attrs).to_netcdf(sens_outfile)
+        ctrl_p_value.to_dataset().assign_attrs(attrs).to_netcdf(ctrl_p_outfile)
+        sens_p_value.to_dataset().assign_attrs(attrs).to_netcdf(sens_p_outfile)
+        delta.assign_attrs(attrs).to_netcdf(delta_outfile)
 
-        return f"{lead} ok"
+        return f"{lead} ok ({periodo})"
     except Exception as e:
         return f"{lead} ERRORE: {type(e).__name__}: {e}"
 
 
 def run_one(args):
     """Adattatore per Pool.imap_unordered: un solo argomento (tupla); l'ottavo
-    elemento (metodo di bootstrap) e' facoltativo, default 'block'."""
+    elemento (metodo di bootstrap, default 'block') e il nono (inizio del
+    periodo, default START_DATE) sono facoltativi."""
     exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, *rest = args
     return process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, *rest)
 
