@@ -891,6 +891,10 @@ def significance_mask(ds, ds_sign, type, sign, ax):
         # Create a boolean mask for significant points
         signific_mask = np.zeros(ds.shape, dtype=bool)
         signific_mask[signific] = True
+        # niente x dove il campo e' vuoto (mare, zone mascherate): il p-value
+        # puo' esistere anche li' (es. trend della cover di Fig. 2, nascosto sul
+        # mare con land_seas_mask solo nel campo e non nel p-value)
+        signific_mask &= np.isfinite(np.asarray(ds, dtype=float))
 
         # Create a meshgrid of longitude and latitude values
         lons, lats = np.meshgrid(ds.lon, ds.lat)
