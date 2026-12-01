@@ -16,19 +16,24 @@ Il confronto è tra due set di esperimenti DCPP:
 decadal_tool/
 ├── environment.yml        # ambiente conda per eseguire i notebook
 ├── notebooks/             # pipeline di calcolo e plotting
-│   ├── config.py             # percorsi centralizzati (radice sovrascrivibile via env)
+│   ├── config.py             # percorsi centralizzati (radice sovrascrivibile via env) e file esclusi
 │   ├── albedo_functions.py   # funzioni condivise (griglie, medie, maschere, bootstrap, plotting mappe)
-│   ├── bias_lib.py           # mappe di bias per combinazione di lead year (04-BIAS, 04-Fig4)
-│   ├── bias_leadyears_lib.py # bias globale per combinazione di lead year (03-Fig3)
 │   ├── preprocessing/        # dai dati grezzi ai file aggregati (per ora: albedo mensile 00-albedo_calculation, medie annuali 01-decadal_data_aggregation, stagionali 03-decadal_season_aggregation)
-│   ├── NN-<nome>.ipynb       # notebook di CALCOLO   -> salva .nc intermedi
-│   ├── NN-FigN_<nome>.ipynb  # notebook di PLOTTING  -> genera le figure
-│   ├── seasons/              # varianti stagionali (DJF/MAM/JJA/SON), con i loro *_lib.py
-│   ├── cover_regression/     # regressioni delta cover / albedo / neve vs delta skill (+ seasons/)
+│   ├── vegetation/           # Fig. 1-2: variabilità interannuale e trend di cover e LAI
+│   ├── bias/                 # Fig. 3-4: bias globale e mappe di bias (+ bias_lib.py, bias_leadyears_lib.py)
+│   ├── skill/                # Fig. 5 e mappe ACC: skill annuale e stagionale, serie delle anomalie
+│   ├── seasons/              # varianti stagionali (DJF/MAM/JJA/SON) di vegetation/, bias/, skill/, con i loro *_lib.py
 │   ├── cover_mechanism/      # vegetazione -> albedo -> temperatura: differenze di stato medio SENS - CTRL
+│   ├── cover_regression/     # regressioni delta cover / albedo / neve vs delta skill (+ seasons/)
 │   └── altre_figure/         # figure supplementari
 └── figures/               # figure finali della pubblicazione (PNG)
 ```
+
+Ordine di esecuzione: `preprocessing/` prima di tutto il resto, poi le altre
+cartelle in qualunque ordine (dentro ognuna, il calcolo prima delle figure).
+`vegetation/`, `altre_figure/` e le varianti stagionali di vegetazione in
+`seasons/` (`01-`, `02-`) leggono solo i file di vegetazione e non dipendono
+da `preprocessing/`.
 
 I moduli `*_lib.py` contengono le funzioni eseguite in parallelo: i notebook le
 lanciano in processi `spawn` freschi (`multiprocessing.Pool(maxtasksperchild=1)`),
@@ -49,12 +54,12 @@ Ogni figura nasce da una **coppia** di notebook:
 
 | Figura | Notebook di plotting | Contenuto |
 |--------|----------------------|-----------|
-| Fig. 1 | `01-Fig1_lai_std` · `01-Fig1_cv_std` (calcolo: `01-vegetation_std`) | Deviazione standard interannuale di LAI e vegetation cover |
-| Fig. 2 | `02-Fig2_lai_trend` · `02-Fig2_cv_trend` (calcolo: `02-vegetation_trend`) | Trend delle stesse variabili |
-| Fig. 3 | `03-Fig3_global_bias_tas` | Bias globale della temperatura (tas) |
-| Fig. 4 | `04-Fig4_BIAS_plot` (calcolo: `04-BIAS`) | Mappe di bias |
-| Fig. 5 | `05-Serie_temporale_anomalie` · `05-Fig5_global_acc` (calcolo: `05-global_acc`) | Serie temporali delle anomalie / ACC di media d'area per lead time e per combinazioni di lead year (con significatività bootstrap) |
-| Mappe ACC | `ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe spaziali di ACC (anomaly correlation) con significatività bootstrap; `seasonal_ACC_calculation` disegna anche le mappe con correzione FDR |
+| Fig. 1 | `vegetation/01-Fig1_lai_std` · `01-Fig1_cv_std` (calcolo: `01-vegetation_std`) | Deviazione standard interannuale di LAI e vegetation cover |
+| Fig. 2 | `vegetation/02-Fig2_lai_trend` · `02-Fig2_cv_trend` (calcolo: `02-vegetation_trend`) | Trend delle stesse variabili |
+| Fig. 3 | `bias/03-Fig3_global_bias_tas` (calcolo: `03-global_bias_tas`) | Bias globale della temperatura (tas) |
+| Fig. 4 | `bias/04-Fig4_BIAS_plot` (calcolo: `04-BIAS`) | Mappe di bias |
+| Fig. 5 | `skill/05-Serie_temporale_anomalie` · `05-Fig5_global_acc` (calcolo: `05-global_acc`) | Serie temporali delle anomalie / ACC di media d'area per lead time e per combinazioni di lead year (con significatività bootstrap) |
+| Mappe ACC | `skill/ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe spaziali di ACC (anomaly correlation) con significatività bootstrap; `seasonal_ACC_calculation` disegna anche le mappe con correzione FDR |
 | Regressioni | `cover_regression/01`–`07` (calcolo e figure nello stesso notebook) | Delta skill (tas, albedo, neve) vs delta cover (cvh, cvl, cvt = cvh + cvl), albedo vs neve: mappe di slope / r per pixel e scatter sul box Siberia; figure in una sottocartella per notebook |
 | Meccanismo | `cover_mechanism/01-Fig_mean_state_delta` (calcolo: `01-mean_state_delta`) | Differenze di stato medio SENS − CTRL per stagione e lead (vegetazione, albedo, neve, tas): mappe, relazioni tra pixel per classi di Δcover (con / senza neve, fasce di latitudine, box Siberia) con intervalli bootstrap, coerenza tra lead |
 | Suppl. | `altre_figure/`, `seasons/` | Cover, LAI e varianti stagionali |
@@ -73,8 +78,8 @@ ciascun anno, separatamente per SENS e CTRL; 1000 iterazioni; test bilaterale
 della differenza nulla. Su dati sintetici senza vera differenza è
 leggermente conservativo (circa 1–2,5% di falsi positivi a p < 0.05).
 
-Ogni notebook di calcolo interessato (`yearly_ACC_calculation`,
-`seasonal_ACC_calculation`, `05-global_acc`, `04-BIAS`, `seasons/04-BIAS_seasons`)
+Ogni notebook di calcolo interessato (`skill/yearly_ACC_calculation`,
+`skill/seasonal_ACC_calculation`, `skill/05-global_acc`, `bias/04-BIAS`, `seasons/04-BIAS_seasons`)
 ha nella cella dei parametri:
 
 ```python

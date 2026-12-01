@@ -36,8 +36,9 @@ Portato da decadal_tool/decadal/00-process_2025/01-decadal_data_aggregation
 
 Per il resto stessi passaggi, stesse medie (semplici sui 12 mesi) e stessi
 nomi di file dell'originale, compreso 'Amon' per ogni variabile, cosi' i
-notebook che li leggono (04-BIAS, 05-global_acc, yearly_ACC_calculation,
-03-global_bias_tas, cover_regression/) non cambiano.
+notebook che li leggono (bias/04-BIAS, bias/03-global_bias_tas,
+skill/05-global_acc, skill/yearly_ACC_calculation, cover_regression/) non
+cambiano.
   CONFESS_DATA/<exp>/1x1/yearly_start_dates/<var>/
       <var>_Amon_EC-Earth3_dcppA-hindcast_s<i>-<m>_gr_<a>11-<a+1>10_1x1_ym_rad.nc
       media annuale per inizializzazione i, membro m, anno di previsione a
