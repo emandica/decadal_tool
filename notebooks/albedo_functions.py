@@ -82,6 +82,28 @@ def fix_monthly_time(da, path, return_shift=False, verbose=True):
     return (out, shifted) if return_shift else out
 
 
+def mask_by_cover(field, cover, thr):
+    """field (DataArray o Dataset con lat, lon) con NaN dove la cover media del
+    tipo di vegetazione e' sotto thr (anche dove la cover e' NaN).
+
+    Serve per il LAI di un tipo di vegetazione (alta o bassa): LPJ-GUESS (CTRL)
+    da' LAI anche dove la cover di quel tipo e' ~0 (es. lai_hv nel Sahara,
+    lai_lv in Amazzonia), e li' il LAI non ha effetto sul modello.
+    cover: DataArray con lat, lon (e 'time', che viene mediato). La griglia
+    deve essere la stessa di field a meno di arrotondamenti (1e-3 gradi),
+    dell'ordine e della convenzione delle longitudini (0..360 o -180..180):
+    altrimenti errore."""
+    if 'time' in cover.dims:
+        cover = cover.mean('time')
+    c = cover.assign_coords(lon=cover['lon'] % 360).sortby('lat').sortby('lon')
+    try:
+        c = c.sel(lat=field['lat'].values, lon=field['lon'].values % 360, method='nearest', tolerance=1e-3)
+    except KeyError:
+        raise ValueError('griglie diverse tra il campo e la cover: maschera non applicabile')
+    c = c.assign_coords(lat=field['lat'].values, lon=field['lon'].values)
+    return field.where(c >= thr)
+
+
 def open_monthly(path, var, **kwargs):
     """xr.open_dataset(path, **kwargs)[var] con le date sistemate da
     fix_monthly_time. Da usare per i file mensili di vegetazione (cover
