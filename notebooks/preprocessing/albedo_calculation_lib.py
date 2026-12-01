@@ -15,6 +15,9 @@ con queste correzioni:
    calcolo se il fattore non torna (vedi check_albedo).
 2. Dove rsds e' quasi zero (notte polare) l'albedo e' NaN invece di -inf.
 3. Esecuzione in processi spawn freschi (un membro per processo).
+4. Le combinazioni con 'alb' in config.EXCLUDED (a52o s1993 r3i1p1f1: rsds
+   e' la copia di quello di r4) non si calcolano. I loro file vecchi restano
+   nella cartella, ma le aggregazioni li saltano.
 
 File in uscita, stessi nomi dell'originale:
   CONFESS_DATA/<exp>/original_resolution/alb/alb_s<i>_<m>_<a>11-<a+1>10_rad.nc
@@ -44,7 +47,7 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
-from config import CONFESS_DATA
+from config import CONFESS_DATA, is_excluded
 
 N_LEADS = 5
 SUNLIT = 50.0                  # W m-2: punti "illuminati" usati nel controllo di plausibilita'
@@ -98,8 +101,10 @@ def check_albedo(alb, rsds, rss, name):
     if not (PLAUSIBLE_MEDIAN[0] <= med <= PLAUSIBLE_MEDIAN[1]) or bad > 0.01:
         ratio = float(np.nanmedian((rss / rsds).where(sun).values))
         raise ValueError(f"{name}: albedo non plausibile (mediana sui punti illuminati {med:.3f}, "
-                         f"{100 * bad:.1f}% fuori da [0, 1]); mediana di rss/rsds = {ratio:.4g}: "
-                         "controllare RSS_SECONDS (1 se rss e' in W m-2, 21600 se accumulato su 6 ore)")
+                         f"{100 * bad:.1f}% fuori da [-0.05, 1.05]); mediana di rss/rsds = {ratio:.4g}: "
+                         "se la mediana e' lontana da ~0.06-0.15 controllare RSS_SECONDS (1 se rss e' in W m-2, "
+                         "21600 se accumulato su 6 ore); se e' plausibile ma molti valori sono fuori, rsds e rss "
+                         "potrebbero non venire dalla stessa simulazione (vedi config.EXCLUDED)")
     return med
 
 
@@ -127,10 +132,13 @@ def check_inputs(exp, start_years, members, templates, rss_seconds, rsds_min, cd
     c'e', e l'albedo di un file d'esempio col fattore scelto (si ferma se non
     e' plausibile)."""
     expected = len(start_years) * N_LEADS
-    counts, example = [], None
+    counts, example, excluded = [], None, []
     for m in members:
         n = 0
         for i in start_years:
+            if is_excluded(exp, i, m, "alb"):
+                excluded.append(f"s{i} {m}")
+                continue
             for k in range(N_LEADS):
                 pair = source_pair(exp, i, m, i + k, templates)
                 if pair:
@@ -139,6 +147,8 @@ def check_inputs(exp, start_years, members, templates, rss_seconds, rsds_min, cd
         counts.append(f"{m}:{n}")
     print(f"{exp}: coppie rsds/rss per membro (attese {expected}):")
     print("   " + "  ".join(counts))
+    if excluded:
+        print(f"   esclusi da config.EXCLUDED ({N_LEADS} anni ciascuno, non calcolati): {', '.join(excluded)}")
     print(f"   cdo: {shutil.which(cdo) or 'NON TROVATO'}")
     if example is None:
         print("   nessuna coppia trovata: controllare gli schemi dei percorsi")
@@ -154,9 +164,12 @@ def run_member(args):
     """Albedo di tutti gli anni di un membro. Ritorna una stringa di esito
     (processi spawn); al primo file non plausibile si ferma senza scriverlo."""
     exp, member, start_years, templates, rss_seconds, rsds_min, cdo = args
-    done, missing = 0, []
+    done, missing, excluded = 0, [], []
     try:
         for i in start_years:
+            if is_excluded(exp, i, member, "alb"):
+                excluded.append(f"s{i}")
+                continue
             for k in range(N_LEADS):
                 a = i + k
                 pair = source_pair(exp, i, member, a, templates)
@@ -170,6 +183,8 @@ def run_member(args):
         msg = f"{member} ok: {done} file"
         if missing:
             msg += f"; mancano {len(missing)} anni ({', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''})"
+        if excluded:
+            msg += f"; escluse da config.EXCLUDED: {', '.join(excluded)}"
         return msg
     except Exception as e:
         return f"{member} ERRORE dopo {done} file: {type(e).__name__}: {e}"

@@ -25,3 +25,19 @@ LSM_FILE     = DATA_ROOT / "00-dataset" / "lsm_nemo_ifs_r1x1.nc"            # ma
 WORK_DIR     = DATA_ROOT / "cartella_ordinata"        # .nc intermedi prodotti dai notebook di calcolo
 FIG_DIR      = DATA_ROOT / "figure-decadale"          # PNG dei notebook di plotting
 FIG_DIR_2025 = DATA_ROOT / "02-confess" / "figures_2025"   # output figure (revisione 2025)
+
+# --- File da non usare ---
+# (esperimento, inizializzazione, membro) -> variabili da trattare come
+# mancanti anche se i file ci sono. Le rispettano preprocessing/00-albedo_calculation
+# e le aggregazioni (01, 03): nei file aggregati quel membro manca per quelle
+# date (NaN nell'ensemble) e le medie d'ensemble usano i membri presenti.
+#   a52o s1993 r3i1p1f1: l'output Amon dei file CMOR (tas, rsds) e' la copia
+#   esatta di r4i1p1f1 per tutti e 5 gli anni (verificato sul cluster il
+#   2026-12-01); rss (Emon) e la neve (da output IFS) no. L'albedo usa rsds.
+#   Un'altra variabile Amon di quel membro andrebbe aggiunta qui.
+EXCLUDED = {("a52o", 1993, "r3i1p1f1"): {"tas", "rsds", "alb"}}
+
+
+def is_excluded(exp, start, member, var):
+    """True se la variabile var di (exp, inizializzazione start, member) e' in EXCLUDED."""
+    return var in EXCLUDED.get((exp, int(start), member), ())

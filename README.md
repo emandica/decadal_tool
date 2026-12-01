@@ -110,3 +110,14 @@ jupyter lab
 
 I dataset grezzi (esperimenti, rianalisi ERA5, boundary conditions) **non** sono
 inclusi nel repository per dimensione: risiedono sul cluster sotto la radice sopra.
+
+### File esclusi
+
+`EXCLUDED` in `config.py` elenca i file sorgente noti come sbagliati, da trattare
+come mancanti anche se ci sono. Li rispettano `preprocessing/00-albedo_calculation`
+e le aggregazioni (`01`, `03`): nei file aggregati quel membro manca per quelle
+inizializzazioni (NaN nell'ensemble) e le medie d'ensemble, bootstrap compreso,
+usano i membri presenti. Per ora c'è un solo caso: in SENS (`a52o`) l'output Amon
+dei file CMOR (`tas`, `rsds`) di `r3i1p1f1` con inizializzazione 1993 è la copia
+esatta di `r4i1p1f1`, quindi `tas` e albedo di quel membro e di quella
+inizializzazione sono esclusi.

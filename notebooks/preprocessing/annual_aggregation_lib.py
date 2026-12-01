@@ -30,6 +30,9 @@ Portato da decadal_tool/decadal/00-process_2025/01-decadal_data_aggregation
    dell'osservazione.
 5. Esecuzione in processi spawn freschi (multiprocessing.Pool,
    maxtasksperchild=1) come nel resto del repo, invece di ProcessPoolExecutor.
+6. Le combinazioni in config.EXCLUDED (es. tas e albedo di a52o s1993
+   r3i1p1f1, copia di r4) si saltano anche se i file ci sono: in uscita quel
+   membro non ha quelle inizializzazioni.
 
 Per il resto stessi passaggi, stesse medie (semplici sui 12 mesi) e stessi
 nomi di file dell'originale, compreso 'Amon' per ogni variabile, cosi' i
@@ -75,7 +78,7 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 
-from config import CONFESS_DATA
+from config import CONFESS_DATA, is_excluded
 import albedo_functions as af
 import season_aggregation_lib as sal
 
@@ -138,10 +141,13 @@ def check_inputs(exp, var, start_years, members, suffix=""):
     datati (su un file d'esempio, che deve contenere 'var' e 12 mesi da
     novembre)."""
     expected = len(start_years) * N_LEADS
-    counts, example = [], None
+    counts, example, excluded = [], None, []
     for m in members:
         n = 0
         for i in start_years:
+            if is_excluded(exp, i, m, var):
+                excluded.append(f"s{i} {m}")
+                continue
             for k in range(N_LEADS):
                 f = sal.monthly_file(exp, var, i, m, i + k, suffix)
                 if f is not None:
@@ -150,6 +156,8 @@ def check_inputs(exp, var, start_years, members, suffix=""):
         counts.append(f"{m}:{n}")
     print(f"{exp} {var}: file mensili per membro (attesi {expected}):")
     print("   " + "  ".join(counts))
+    if excluded:
+        print(f"   esclusi da config.EXCLUDED ({N_LEADS} anni ciascuno): {', '.join(excluded)}")
     if example is None:
         raise ValueError(f"nessun file mensile di {var} in {sal.paths(exp, var)[0]} con SUFFIX={suffix!r}: "
                          "controllare exp, var e SUFFIX")
@@ -172,8 +180,11 @@ def run_member(args):
     s = stem(exp, var)
     try:
         per_year, per_combo = {}, {c: [] for c in LEAD_COMBOS}
-        missing, n_files, n_shift = [], 0, 0
+        missing, excluded, n_files, n_shift = [], [], 0, 0
         for i in start_years:
+            if is_excluded(exp, i, member, var):
+                excluded.append(f"s{i}")
+                continue
             monthly = {}
             for k in range(N_LEADS):
                 a = i + k
@@ -206,6 +217,8 @@ def run_member(args):
         msg += f"date di {n_shift} riportate indietro di un mese" if n_shift else "date gia' giuste"
         if missing:
             msg += f"; mancano {len(missing)} anni ({', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''})"
+        if excluded:
+            msg += f"; escluse da config.EXCLUDED: {', '.join(excluded)}"
         return msg
     except Exception as e:
         return f"{member} ERRORE: {type(e).__name__}: {e}"

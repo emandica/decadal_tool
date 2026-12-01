@@ -19,6 +19,9 @@ Portato da decadal_tool/decadal/00-process_2025/03-decadal_season_aggregation
    errore; nei file in uscita c'e' solo quella variabile. L'originale
    stagionalizzava qualunque contenuto: nella cartella alb del cluster ci
    sono file con 'bb_albedo' e valori non fisici per l'albedo del modello.
+5. Le combinazioni in config.EXCLUDED (es. tas e albedo di a52o s1993
+   r3i1p1f1, copia di r4) si saltano anche se i file ci sono: in uscita quel
+   membro non ha quelle inizializzazioni.
 
 Per il resto stessi passaggi e stessi nomi di file dell'originale, cosi' i
 notebook che li leggono (seasons/, cover_mechanism/) non cambiano. In
@@ -59,7 +62,7 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 
-from config import CONFESS_DATA, POST_DATA, WORK_DIR
+from config import CONFESS_DATA, POST_DATA, WORK_DIR, is_excluded
 import albedo_functions as af
 
 SEASONS = ["DJF", "MAM", "JJA", "SON"]
@@ -143,10 +146,13 @@ def check_inputs(exp, var, start_years, members, suffix=""):
     """Da eseguire prima: quanti file mensili ci sono per membro, se le date
     di un file d'esempio vanno corrette, e il realm dei file gia' prodotti."""
     expected = len(start_years) * N_LEADS
-    counts, example = [], None
+    counts, example, excluded = [], None, []
     for m in members:
         n = 0
         for i in start_years:
+            if is_excluded(exp, i, m, var):
+                excluded.append(f"s{i} {m}")
+                continue
             for k in range(N_LEADS):
                 f = monthly_file(exp, var, i, m, i + k, suffix)
                 if f is not None:
@@ -155,6 +161,8 @@ def check_inputs(exp, var, start_years, members, suffix=""):
         counts.append(f"{m}:{n}")
     print(f"{exp} {var}: file mensili per membro (attesi {expected}):")
     print("   " + "  ".join(counts))
+    if excluded:
+        print(f"   esclusi da config.EXCLUDED ({N_LEADS} anni ciascuno): {', '.join(excluded)}")
     if example is not None:
         with xr.open_dataset(example) as ds:
             _check_variable(ds, var, example)   # si ferma qui, prima di calcolare
@@ -178,8 +186,11 @@ def run_member(args):
     out.mkdir(parents=True, exist_ok=True)
     s = stem(exp, var, realm)
     try:
-        per_year, missing, n_files, n_shift = {}, [], 0, 0
+        per_year, missing, excluded, n_files, n_shift = {}, [], [], 0, 0
         for i in start_years:
+            if is_excluded(exp, i, member, var):
+                excluded.append(f"s{i}")
+                continue
             for k in range(N_LEADS):
                 a = i + k
                 f = monthly_file(exp, var, i, member, a, suffix)
@@ -219,6 +230,8 @@ def run_member(args):
         msg += f"date di {n_shift} riportate indietro di un mese" if n_shift else "date gia' giuste"
         if missing:
             msg += f"; mancano {len(missing)} anni ({', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''})"
+        if excluded:
+            msg += f"; escluse da config.EXCLUDED: {', '.join(excluded)}"
         return msg
     except Exception as e:
         return f"{member} ERRORE: {type(e).__name__}: {e}"

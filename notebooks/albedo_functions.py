@@ -488,6 +488,23 @@ def _block_bootstrap_delta(sens, ctrl, ref=None, statistic='acc', method='block'
     O = (np.asarray(ref.transpose('time', *space).values, dtype=np.float64).reshape(n_t, -1)
          if statistic == 'acc' else None)
 
+    # Membri mancanti per alcune date (NaN solo in una parte dei membri, es. le
+    # inizializzazioni in config.EXCLUDED, unite agli altri membri con xarray):
+    # la media d'ensemble si fa sui membri presenti. Senza buchi di questo tipo
+    # resta la media normale: stessi risultati di prima e piu' veloce.
+    def _partial_nan(X):
+        miss = np.isnan(X)
+        return bool((miss.any(0) & ~miss.all(0)).any())
+
+    if _partial_nan(S) or _partial_nan(C) or (method == 'pooled' and _partial_nan(np.concatenate([S, C], axis=0))):
+        def ens_mean(X, axis):
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', RuntimeWarning)   # "Mean of empty slice" dove mancano tutti
+                return np.nanmean(X, axis=axis)
+    else:
+        def ens_mean(X, axis):
+            return X.mean(axis)
+
     def stat(em, obs):
         if statistic == 'bias':
             return em.mean(0)
@@ -496,7 +513,7 @@ def _block_bootstrap_delta(sens, ctrl, ref=None, statistic='acc', method='block'
         with np.errstate(invalid='ignore', divide='ignore'):
             return (a * o).sum(0) / np.sqrt((a ** 2).sum(0) * (o ** 2).sum(0))
 
-    d_obs = stat(S.mean(0), O) - stat(C.mean(0), O)
+    d_obs = stat(ens_mean(S, 0), O) - stat(ens_mean(C, 0), O)
     thr = 0.0 if method == 'block' else d_obs
 
     rng = np.random.default_rng(seed)
@@ -513,12 +530,12 @@ def _block_bootstrap_delta(sens, ctrl, ref=None, statistic='acc', method='block'
         if method == 'block':
             starts = rng.integers(0, n_t - block + 1, n_blocks)
             t_idx = (starts[:, None] + np.arange(block)).ravel()[:n_t]
-            em_s = S[rng.integers(0, S.shape[0], (n_t, S.shape[0])), t_idx[:, None]].mean(1)
-            em_c = C[rng.integers(0, C.shape[0], (n_t, C.shape[0])), t_idx[:, None]].mean(1)
+            em_s = ens_mean(S[rng.integers(0, S.shape[0], (n_t, S.shape[0])), t_idx[:, None]], 1)
+            em_c = ens_mean(C[rng.integers(0, C.shape[0], (n_t, C.shape[0])), t_idx[:, None]], 1)
             obs = O[t_idx] if O is not None else None
         else:
-            em_s = P[rng.integers(0, P.shape[0], P.shape[0])].mean(0)
-            em_c = P[rng.integers(0, P.shape[0], P.shape[0])].mean(0)
+            em_s = ens_mean(P[rng.integers(0, P.shape[0], P.shape[0])], 0)
+            em_c = ens_mean(P[rng.integers(0, P.shape[0], P.shape[0])], 0)
             obs = O
         d = stat(em_s, obs) - stat(em_c, obs)
         ok = np.isfinite(d)
