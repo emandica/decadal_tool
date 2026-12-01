@@ -62,7 +62,7 @@ Ogni figura nasce da una **coppia** di notebook:
 | Mappe ACC | `skill/ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe spaziali di ACC (anomaly correlation) con significatività bootstrap; `seasonal_ACC_calculation` disegna anche le mappe con correzione FDR |
 | Regressioni | `cover_regression/01`–`07` (calcolo e figure nello stesso notebook) | Delta skill (tas, albedo, neve) vs delta cover (cvh, cvl, cvt = cvh + cvl), albedo vs neve: mappe di slope / r per pixel e scatter sul box Siberia; figure in una sottocartella per notebook |
 | Meccanismo | `cover_mechanism/01-Fig_mean_state_delta` (calcolo: `01-mean_state_delta`) | Differenze di stato medio SENS − CTRL per stagione e lead (vegetazione, albedo, neve, tas): mappe, relazioni tra pixel per classi di Δcover (con / senza neve, fasce di latitudine, box Siberia) con intervalli bootstrap, coerenza tra lead |
-| Suppl. | `altre_figure/`, `seasons/` | Cover, LAI e varianti stagionali |
+| Suppl. | `altre_figure/`, `seasons/` | Cover, LAI e varianti stagionali (LAI con la stessa maschera di Fig. 1-2) |
 
 > I notebook seguono in gran parte la convenzione `NN-<nome>` (calcolo) + `NN-FigN_<nome>`
 > (plotting); alcuni ausiliari (es. `ACC_plot`, `yearly_ACC_calculation`) hanno nomi propri.
