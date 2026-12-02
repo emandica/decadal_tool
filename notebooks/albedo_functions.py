@@ -104,6 +104,34 @@ def mask_by_cover(field, cover, thr):
     return field.where(c >= thr)
 
 
+def season_window_time(times, n_seasons, source='model'):
+    """Date comuni, per modello ed ERA5, delle medie di n_seasons stagioni
+    consecutive (la stessa stagione in n anni di fila, es. DJF lead 0-1).
+
+    Convenzione = quella dei file ERA5 stagionali (ERA5_{var}_1x1_{n}{stag}.nc,
+    da 03c_seasonal_era5_aggregation): rolling(center=True) sulla serie
+    stagionale datata all'inizio della stagione; con n dispari la data e'
+    quella della stagione centrale, con n pari quella della stagione subito a
+    destra del centro (es. DJF 1993/94 + 1994/95 -> 1994-12-01).
+    I file del modello (03-decadal_season_aggregation) datano invece la media
+    alla media delle date d'inizio stagione: uguale a ERA5 per n dispari (a
+    meno di un giorno negli anni bisestili, es. 1996-11-30), ~6 mesi prima per
+    n pari (es. 1994-06-01 contro 1994-12-01; verificato sul cluster il
+    2026-12-02). Abbinare per data o per anno solare senza questa correzione
+    sfasava di un anno MAM e JJA con n pari e perdeva gli anni bisestili.
+
+    source='model': + 6 mesi se n_seasons e' pari; poi (anche con
+    source='obs') la data va al primo del mese piu' vicino.
+    Ritorna un DatetimeIndex: dopo, modello ed ERA5 della stessa finestra
+    hanno la stessa data."""
+    if source not in ('model', 'obs'):
+        raise ValueError(f"source deve essere 'model' o 'obs', non {source!r}")
+    t = pd.DatetimeIndex(pd.to_datetime(np.asarray(times)))
+    if source == 'model' and int(n_seasons) % 2 == 0:
+        t = t + pd.DateOffset(months=6)
+    return (t + pd.Timedelta(days=15)).to_period('M').to_timestamp()
+
+
 def open_monthly(path, var, **kwargs):
     """xr.open_dataset(path, **kwargs)[var] con le date sistemate da
     fix_monthly_time. Da usare per i file mensili di vegetazione (cover

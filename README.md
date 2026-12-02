@@ -116,6 +116,19 @@ jupyter lab
 I dataset grezzi (esperimenti, rianalisi ERA5, boundary conditions) **non** sono
 inclusi nel repository per dimensione: risiedono sul cluster sotto la radice sopra.
 
+### Date delle medie stagionali su più lead
+
+I file stagionali del modello per combinazione di lead year
+(`..._lead_{y1}-{y2}_1x1_ensemble_m{stag}_rad.nc`) sono datati alla media delle
+date d'inizio delle stagioni della finestra; i file ERA5 corrispondenti
+(`ERA5_{var}_1x1_{n}{stag}.nc`, media mobile centrata) alla stagione centrale o,
+con finestre pari, a quella subito a destra del centro: ~6 mesi dopo il
+modello. `af.season_window_time` porta le date del modello sulla convenzione di
+ERA5 e va usata prima di abbinare modello e osservazione (lo fanno
+`seasonal_ACC_calculation`, `05-Serie_temporale_anomalie`, `seasons/03-` e
+`04-`, `cover_regression/seasons/`). Le medie su più anni di modello e
+osservazione si fanno sugli stessi anni.
+
 ### File esclusi
 
 `EXCLUDED` in `config.py` elenca i file sorgente noti come sbagliati, da trattare

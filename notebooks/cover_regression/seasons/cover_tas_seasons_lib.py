@@ -17,6 +17,11 @@ di un anno per DJF non darebbe errore, solo un risultato silenziosamente
 sbagliato. Verificare con debug_years() prima di lanciare il calcolo completo
 (vedi cella dedicata nei notebook).
 
+Dal 2026-12-02 tas del modello ed ERA5 usano le stesse date
+(af.season_window_time, convenzione dei file ERA5): l'anno di una finestra
+pari e' quello della stagione subito a destra del centro, di una dispari quello
+della stagione centrale. La cover (una sola stagione) si abbina a quell'anno.
+
 Stessa esecuzione robusta (processi spawn freschi) adottata in tutta questa
 sessione dopo i ripetuti crash di ProcessPoolExecutor con worker riusati.
 """
@@ -82,6 +87,11 @@ def _load_tas_ensemble_season(exp, lead, season):
         POST_DATA / exp / "1x1" / "tas" /
         f"{exp}_tas_Amon_EC-Earth3_dcppA-hindcast_lead_{lead}_1x1_ensemble_m{season}_rad.nc")
     em = ds["tas"].mean("member")
+    # date sulla convenzione dei file ERA5 stagionali (af.season_window_time):
+    # con finestre pari il modello e' datato ~6 mesi prima di ERA5, e l'anno
+    # solare da solo sfasava di un anno MAM e JJA
+    y1, y2 = map(int, lead.split("-"))
+    em = em.assign_coords(time=af.season_window_time(em["time"].values, y2 - y1 + 1, "model"))
     em = em.assign_coords(time=pd.to_datetime(em["time"].values).year)
     return em
 
@@ -109,8 +119,9 @@ def _seasonal_cover(exp, var, season):
 def _era5_obs_season(era_var, lead_number, season):
     """ERA5 stagionale (stesso file usato da 04-BIAS_seasons/06b)."""
     obs = xr.open_dataset(WORK_DIR / f"ERA5_{era_var}_1x1_{lead_number}{season}.nc")
-    obs = obs.rename({era_var: "tas"})["tas"].assign_coords(
-        time=pd.to_datetime(obs["time"].values).year)
+    obs = obs.rename({era_var: "tas"})["tas"]
+    obs = obs.assign_coords(time=af.season_window_time(obs["time"].values, lead_number, "obs"))
+    obs = obs.assign_coords(time=pd.to_datetime(obs["time"].values).year)
     return obs
 
 

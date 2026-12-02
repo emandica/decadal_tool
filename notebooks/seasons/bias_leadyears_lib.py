@@ -90,14 +90,26 @@ def _bias_leadyears(var, era_var, exp_ctrl, exp_sens, y1, y2, season, save_path)
     era = xr.open_dataset(WORK_DIR / f"ERA5_{era_var}_1x1_{lead_number}{season}.nc")
     # NON rinominare: si accede a era[era_var] col nome originale ('2t').
 
-    # Allineamento per ANNO solare: per le finestre pari il modello etichetta la
-    # media al centro (es. giugno), l'obs resta a dicembre -> 0 tempi in comune.
+    # Date del modello sulla convenzione dei file ERA5 stagionali
+    # (af.season_window_time): con finestre pari ERA5 e' datato ~6 mesi dopo il
+    # modello, e l'abbinamento per anno solare (sotto) da solo sfasava di un
+    # anno MAM e JJA. Dopo questo passaggio le date coincidono.
+    dset_ctrl["time"] = af.season_window_time(dset_ctrl["time"].values, lead_number, "model")
+    dset_sens["time"] = af.season_window_time(dset_sens["time"].values, lead_number, "model")
+    era["time"] = af.season_window_time(era["time"].values, lead_number, "obs")
+
+    # Abbinamento per ANNO solare
     dset_ctrl = dset_ctrl.assign_coords(time=pd.to_datetime(dset_ctrl["time"].values).year)
     dset_sens = dset_sens.assign_coords(time=pd.to_datetime(dset_sens["time"].values).year)
     era = era.assign_coords(time=pd.to_datetime(era["time"].values).year)
     dset_ctrl = dset_ctrl.sel(time=slice(1999, None))
     dset_sens = dset_sens.sel(time=slice(1999, None))
     era = era.sel(time=slice(1999, None))
+    # Stessi anni per modello e osservazione (come nella versione annuale): il
+    # bias e' media(modello) - media(ERA5) fatte separatamente, e prima ERA5
+    # includeva anche gli anni dopo l'ultima finestra del modello.
+    common = np.intersect1d(np.intersect1d(dset_ctrl["time"].values, dset_sens["time"].values), era["time"].values)
+    dset_ctrl, dset_sens, era = (x.sel(time=common) for x in (dset_ctrl, dset_sens, era))
 
     return _compute_and_save(var, era_var, exp_ctrl, exp_sens, dset_ctrl, dset_sens, era,
                              f"leadyears_{lead}", season, save_path)

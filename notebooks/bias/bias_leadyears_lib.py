@@ -114,6 +114,13 @@ def bias_leadyears(var, era_var, exp_ctrl, exp_sens, y1, y2, save_path):
     dset_ctrl = dset_ctrl.sel(time=slice(1999, None))
     dset_sens = dset_sens.sel(time=slice(1999, None))
     era = era.sel(time=slice(1999, None))
+    # Stessi anni per modello e osservazione: il bias e' media(modello) -
+    # media(ERA5) fatte separatamente, e prima ERA5 includeva anche gli anni
+    # dopo l'ultima finestra del modello (fino al 2018-19): con il riscaldamento
+    # l'osservazione risultava piu' calda e il bias delle combinazioni piu'
+    # negativo di quello dei lead singoli (es. terra 0-1: -0.88 K invece di ~-0.72).
+    common = np.intersect1d(np.intersect1d(dset_ctrl["time"].values, dset_sens["time"].values), era["time"].values)
+    dset_ctrl, dset_sens, era = (x.sel(time=common) for x in (dset_ctrl, dset_sens, era))
 
     return _compute_and_save(var, era_var, exp_ctrl, exp_sens, dset_ctrl, dset_sens, era,
                              f"leadyears_{lead}", save_path)
