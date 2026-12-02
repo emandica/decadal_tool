@@ -800,6 +800,22 @@ def block_bootstrap(dataset, k):
     return ancillary_a
     
 ##################################################################################
+def _cyclic_lon(ds):
+    """Solo per il disegno: se le longitudini (crescenti, a passo regolare)
+    coprono tutto il giro, aggiunge in coda la prima colonna con lon + 360.
+    Senza, contourf lascia un buco tra l'ultima e la prima colonna: con lon
+    0.5 ... 359.5 si vedeva una riga grigia (lo sfondo) a 0 gradi. Negli altri
+    casi ritorna ds invariato."""
+    if not isinstance(ds, xr.DataArray) or 'lon' not in ds.dims or ds.sizes['lon'] < 3:
+        return ds
+    lon = np.asarray(ds['lon'].values, dtype=float)
+    step = np.diff(lon)
+    if not (np.all(step > 0) and np.allclose(step, step[0])) or abs(lon[-1] - lon[0] + step[0] - 360) > 1e-6:
+        return ds
+    first = ds.isel(lon=[0]).assign_coords(lon=[lon[0] + 360])
+    return xr.concat([ds, first], dim='lon')
+
+
 def map_plot(ds, ds_p, levels, title=None, antartica=True, type='parametric', sign=0.95, cmap='Reds', facecolor='gray'):
     """
     Create a geographical plot of a dataset with significance markers.
@@ -824,8 +840,9 @@ def map_plot(ds, ds_p, levels, title=None, antartica=True, type='parametric', si
     ax = fig.add_subplot(111, projection=ccrs.PlateCarree())
     ax.set_facecolor(facecolor)
 
-    # Plot dataset    
-    p = ds.plot.contourf(
+    # Plot dataset (con la colonna ciclica: niente buco a 0 gradi; la
+    # puntinatura sotto usa ds com'e')
+    p = _cyclic_lon(ds).plot.contourf(
         ax=ax,
         levels=levels,
         transform=ccrs.PlateCarree(),
