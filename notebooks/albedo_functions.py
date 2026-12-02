@@ -663,6 +663,39 @@ def block_bootstrap_quantile_bias(sens, ctrl, ref=None, iterations=1000, block=5
                          iterations=iterations, block=block, seed=seed)
 
 
+def block_bootstrap_bias_quantiles_pvalue(sens, ctrl, ref=None, iterations=1000, block=5, seed=0):
+    """block_bootstrap_quantile_bias e block_bootstrap_delta_pvalue(statistic='bias')
+    insieme, dalla STESSA estrazione (stessi risultati delle due funzioni chiamate
+    separatamente, con un solo bootstrap invece di due).
+    sens, ctrl: DataArray (member, time, lat, lon); ref: osservazione con 'time'
+    (solo per allineare gli anni) o None.
+    Ritorna (quantili come block_bootstrap_quantile_bias, p bilaterale per punto,
+    differenza osservata SENS - CTRL), DataArray."""
+    d_obs, p, samples, template, space = _block_bootstrap_delta(
+        sens, ctrl, ref, statistic='bias', method='block',
+        n_iter=iterations, block=block, seed=seed, keep_samples=True)
+    q = _space_da(_null_quantiles(d_obs, samples, _QS_BIAS), template, space, sens.name, quantiles=_QS_BIAS)
+    return q, _space_da(p, template, space, 'p'), _space_da(d_obs, template, space, sens.name)
+
+
+def symmetric_levels(*arrays, q=98, max_half=6):
+    """Livelli di colore simmetrici attorno a 0, comuni a tutti gli array dati:
+    estremo = percentile q di |valori| (NaN esclusi), passo 'tondo' (1, 2, 2.5,
+    5 per una potenza di 10) con al massimo max_half intervalli per lato.
+    Es. estremo 3.7 -> -4, -3, ..., 4; estremo 0.43 -> -0.5, -0.4, ..., 0.5."""
+    v = np.concatenate([np.abs(np.asarray(a, dtype=float)).ravel() for a in arrays])
+    v = v[np.isfinite(v)]
+    if v.size == 0 or np.percentile(v, q) == 0:
+        return [-1.0, -0.5, 0.0, 0.5, 1.0]
+    vmax = float(np.percentile(v, q))
+    mag = 10.0 ** (np.floor(np.log10(vmax)) - 1)
+    for step in (m * mag * k for k in (1, 10, 100) for m in (1, 2, 2.5, 5)):
+        n = int(np.ceil(vmax / step - 1e-9))
+        if n <= max_half:
+            break
+    return [float(round(i * step, 10)) for i in range(-n, n + 1)]
+
+
 def block_bootstrap_acc_significance(sens_anom, ctrl_anom, ref_anom, iterations=1000, alpha=0.05, block=5, seed=0):
     """Come bootstrap_acc_significance (serie globali, dim member e time;
     ritorna 1.0 se significativa, altrimenti 0.0), col bootstrap a blocchi di

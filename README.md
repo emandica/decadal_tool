@@ -57,7 +57,7 @@ Ogni figura nasce da una **coppia** di notebook:
 | Fig. 1 | `vegetation/01-Fig1_lai_std` · `01-Fig1_cv_std` (calcolo: `01-vegetation_std`) | Deviazione standard interannuale di LAI e vegetation cover (LAI solo dove la cover media del suo tipo è almeno l'1%, `COVER_MIN`) |
 | Fig. 2 | `vegetation/02-Fig2_lai_trend` · `02-Fig2_cv_trend` (calcolo: `02-vegetation_trend`) | Trend delle stesse variabili (stessa maschera del LAI) |
 | Fig. 3 | `bias/03-Fig3_global_bias_tas` (calcolo: `03-global_bias_tas`) | Bias globale della temperatura (tas) |
-| Fig. 4 | `bias/04-Fig4_BIAS_plot` (calcolo: `04-BIAS`) | Mappe di bias |
+| Fig. 4 | `bias/04-Fig4_BIAS_plot` (calcolo: `04-BIAS`) | Mappe di bias dal 1999 per combinazione di lead year: CTRL, SENS e differenza SENS − CTRL (bootstrap a blocchi), scala comune a tutte le combinazioni |
 | Fig. 5 | `skill/05-Serie_temporale_anomalie` · `05-Fig5_global_acc` (calcolo: `05-global_acc`) | Serie temporali delle anomalie / ACC di media d'area per lead time e per combinazioni di lead year (con significatività bootstrap) |
 | Mappe ACC | `skill/ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe spaziali di ACC (anomaly correlation) con significatività bootstrap; `seasonal_ACC_calculation` disegna anche le mappe con correzione FDR |
 | Regressioni | `cover_regression/01`–`07` (calcolo e figure nello stesso notebook) | Delta skill (tas, albedo, neve) vs delta cover (cvh, cvl, cvt = cvh + cvl), albedo vs neve: mappe di slope / r per pixel e scatter sul box Siberia; figure in una sottocartella per notebook |

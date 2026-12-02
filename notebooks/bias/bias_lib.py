@@ -124,16 +124,20 @@ def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, boot
         ctrl_p_value = xr.DataArray(data=ctrl_p_value, coords=bias_ctrl.coords, dims=["lat", "lon"], name="p")
         sens_p_value = xr.DataArray(data=sens_p_value, coords=bias_sens.coords, dims=["lat", "lon"], name="p")
 
+        # differenza SENS - CTRL: quantili (formato di prima) e p-value bilaterale
+        # per punto, che serve al pannello c) di Fig. 4
         if bootstrap == "block":
-            delta = af.block_bootstrap_quantile_bias(dset_sens[var], dset_ctrl[var], obs[var])
+            delta, delta_p, _ = af.block_bootstrap_bias_quantiles_pvalue(dset_sens[var], dset_ctrl[var], obs[var])
         else:
             delta = bootstrap_quantile_bias(dset_ctrl, dset_sens, obs.mean("time"))
+            delta_p, _ = af.pooled_bootstrap_delta_pvalue(dset_sens[var], dset_ctrl[var], obs[var], statistic="bias")
 
         ctrl_outfile = f"{save_path}/{exp_ctrl}_{var}_lead_{lead}_bias.nc"
         sens_outfile = f"{save_path}/{exp_sens}_{var}_lead_{lead}_bias.nc"
         ctrl_p_outfile = f"{save_path}/{exp_ctrl}_{var}_lead_{lead}_bias_p.nc"
         sens_p_outfile = f"{save_path}/{exp_sens}_{var}_lead_{lead}_bias_p.nc"
         delta_outfile = f"{save_path}/delta_{var}_lead_{lead}_bias_quantile.nc"
+        delta_p_outfile = f"{save_path}/delta_{var}_lead_{lead}_bias_p.nc"
 
         attrs = {"periodo": periodo}
         bias_ctrl.to_dataset(name=var).assign_attrs(attrs).to_netcdf(ctrl_outfile)
@@ -141,6 +145,7 @@ def process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, boot
         ctrl_p_value.to_dataset().assign_attrs(attrs).to_netcdf(ctrl_p_outfile)
         sens_p_value.to_dataset().assign_attrs(attrs).to_netcdf(sens_p_outfile)
         delta.assign_attrs(attrs).to_netcdf(delta_outfile)
+        delta_p.to_dataset(name="p").assign_attrs(attrs).to_netcdf(delta_p_outfile)
 
         return f"{lead} ok ({periodo})"
     except Exception as e:
@@ -153,6 +158,20 @@ def run_one(args):
     periodo, default START_DATE) sono facoltativi."""
     exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, *rest = args
     return process_lead_years(exp_ctrl, exp_sens, var, era_var, y1, y2, save_path, *rest)
+
+
+def common_levels(exp_ctrl, exp_sens, var, save_path, leads):
+    """Livelli di colore comuni a tutte le combinazioni di lead year (af.symmetric_levels):
+    (livelli del bias di CTRL e SENS, livelli della differenza SENS - CTRL)."""
+    biases, deltas = [], []
+    for lead in leads:
+        b = {}
+        for exp in (exp_ctrl, exp_sens):
+            with xr.open_dataset(f"{save_path}/{exp}_{var}_lead_{lead}_bias.nc") as ds:
+                b[exp] = ds[var].load()
+        biases += [b[exp_ctrl].values, b[exp_sens].values]
+        deltas.append((b[exp_sens] - b[exp_ctrl]).values)
+    return af.symmetric_levels(*biases), af.symmetric_levels(*deltas)
 
 
 def plot_lead_years_bias(args):
@@ -171,26 +190,48 @@ def plot_lead_years_bias(args):
        restava visibile solo l'ultima completata (ordine non deterministico
        coi processi paralleli), le altre 9 andavano perse silenziosamente.
        Qui il nome include '{lead}'.
+
+    Dal 2026-12-02 la figura ha tre pannelli, come Fig. 1-2: a) CTRL, b) SENS
+    (x dove il bias non e' significativo, t-test) e c) SENS - CTRL (x dove la
+    differenza non e' significativa, bootstrap a blocchi: file
+    delta_{var}_lead_{lead}_bias_p.nc di process_lead_years), montati in
+    fig4_{var}_bias_{lead}_1999.png. args: (exp_ctrl, exp_sens, var, y1, y2,
+    save_path[, levels, levels_delta]); senza livelli si calcolano da questa
+    combinazione (af.symmetric_levels), ma per confrontare le combinazioni
+    conviene passare quelli comuni di common_levels: la vecchia scala fissa
+    +-0.5 K saturava quasi tutta la mappa.
     """
-    exp_ctrl, exp_sens, var, y1, y2, save_path = args
+    exp_ctrl, exp_sens, var, y1, y2, save_path, *rest = args
     lead = f"{y1}-{y2}"
     try:
         dset_ctrl = xr.open_dataset(f"{save_path}/{exp_ctrl}_{var}_lead_{lead}_bias.nc")
         dset_sens = xr.open_dataset(f"{save_path}/{exp_sens}_{var}_lead_{lead}_bias.nc")
         dset_ctrl_p = xr.open_dataset(f"{save_path}/{exp_ctrl}_{var}_lead_{lead}_bias_p.nc")
         dset_sens_p = xr.open_dataset(f"{save_path}/{exp_sens}_{var}_lead_{lead}_bias_p.nc")
+        delta_p_file = f"{save_path}/delta_{var}_lead_{lead}_bias_p.nc"
+        if not os.path.exists(delta_p_file):
+            return f"{lead} ERRORE: manca {os.path.basename(delta_p_file)}: rifare 04-BIAS (ora salva il p-value della differenza)"
+        delta_p = xr.open_dataset(delta_p_file)
+        delta = dset_sens[var] - dset_ctrl[var]
 
-        levels = [-0.5, -0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4, 0.5]
+        levels = rest[0] if len(rest) > 0 and rest[0] is not None else af.symmetric_levels(dset_ctrl[var], dset_sens[var])
+        levels_delta = rest[1] if len(rest) > 1 and rest[1] is not None else af.symmetric_levels(delta)
 
-        # p di ttest_1samp = bilaterale -> type="pvalue" (con "parametric" p alti sembravano significativi)
-        af.map_plot(dset_ctrl[var], dset_ctrl_p["p"], levels=levels, title="a) DCPP-CTRL", type="pvalue", cmap="BrBG", antartica=False)
-        plt.savefig(f"{FIG_DIR}/{exp_ctrl}_{var}_lead_{lead}_bias.png", dpi=600, bbox_inches="tight")
+        pngs = [f"{FIG_DIR}/{exp_ctrl}_{var}_lead_{lead}_bias.png",
+                f"{FIG_DIR}/{exp_sens}_{var}_lead_{lead}_bias.png",
+                f"{FIG_DIR}/delta_{var}_lead_{lead}_bias.png"]
+        # p di ttest_1samp e del bootstrap = bilaterali -> type="pvalue"
+        panels = [(dset_ctrl[var], dset_ctrl_p["p"], levels, "a) DCPP-CTRL"),
+                  (dset_sens[var], dset_sens_p["p"], levels, "b) DCPP-SENS"),
+                  (delta, delta_p["p"], levels_delta, "c) DCPP-SENS minus DCPP-CTRL")]
+        for (field, p, lev, title), png in zip(panels, pngs):
+            af.map_plot(field, p, levels=lev, title=title, type="pvalue", cmap="BrBG", antartica=False)
+            plt.savefig(png, dpi=600, bbox_inches="tight")
+            plt.close("all")
+
+        import matplotlib.image as mpimg
+        af.triple_figure(*[mpimg.imread(p) for p in pngs], f"{FIG_DIR}/fig4_{var}_bias_{lead}_1999.png")
         plt.close("all")
-
-        af.map_plot(dset_sens[var], dset_sens_p["p"], levels=levels, title="b) DCPP-SENS", type="pvalue", cmap="BrBG", antartica=False)
-        plt.savefig(f"{FIG_DIR}/{exp_sens}_{var}_lead_{lead}_bias.png", dpi=600, bbox_inches="tight")
-        plt.close("all")
-
         return f"{lead} ok"
     except Exception as e:
         return f"{lead} ERRORE: {type(e).__name__}: {e}"
