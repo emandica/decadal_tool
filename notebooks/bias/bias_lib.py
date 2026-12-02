@@ -225,7 +225,8 @@ def plot_lead_years_bias(args):
                   (dset_sens[var], dset_sens_p["p"], levels, "b) DCPP-SENS"),
                   (delta, delta_p["p"], levels_delta, "c) DCPP-SENS minus DCPP-CTRL")]
         for (field, p, lev, title), png in zip(panels, pngs):
-            af.map_plot(field, p, levels=lev, title=title, type="pvalue", cmap="BrBG", antartica=False)
+            # blu = piu' freddo, rosso = piu' caldo (prima BrBG, col freddo in marrone)
+            af.map_plot(field, p, levels=lev, title=title, type="pvalue", cmap="RdBu_r", antartica=False)
             plt.savefig(png, dpi=600, bbox_inches="tight")
             plt.close("all")
 
