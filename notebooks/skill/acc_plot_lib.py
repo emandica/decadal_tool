@@ -18,6 +18,9 @@ bootstrap i quantili della nulla della differenza (8, da 0.005 a 0.995).
 Pannelli: a) CTRL e b) SENS con la 'x' dove l'ACC non e' significativo
 (p-value bilaterale, type='pvalue'); c) SENS - CTRL con la 'x' dove la
 differenza non e' significativa (bootstrap a blocchi, type='quantile').
+L'albedo e' disegnato solo su terra (LAND_ONLY, af.land_seas_mask): sul mare
+CTRL e SENS hanno un ACC positivo quasi ovunque, che non e' skill della
+superficie; i file di ACC restano completi.
 Uscite in OUTPUT_PATH (FIG_DIR_2025): pannelli {exp}_{var}_acc_{stag}_{lead}_1999.png
 e composito fig_acc_{var}_{stag}_{lead}_1999.png ('annual' al posto della stagione).
 """
@@ -53,6 +56,8 @@ LEVELS = [-0.9, -0.7, -0.5, -0.3, -0.2, 0.2, 0.3, 0.5, 0.7, 0.9]
 CMAP = LinearSegmentedColormap.from_list("acc_cmap", [(0.0, (0, 0.3, 0.75)), (0.5, (1, 1, 1)), (1.0, (0.8, 0, 0))])
 # nome della variabile nei nomi dei file stagionali e suffisso, come li scrive seasonal_ACC_calculation
 SEASONAL_TAG = {"tas": ("tas", "_1999_oce"), "alb": ("albedo", ""), "snd": ("snd", "")}
+# variabili disegnate solo su terra (il mare in grigio, senza x)
+LAND_ONLY = {"alb"}
 
 
 def case_files(obs_path, exp_ctrl, exp_sens, var, lead, season=None):
@@ -115,9 +120,13 @@ def plot_case(args):
         pngs = [out / f"{exp_ctrl}_{var}_acc_{stag}_{lead}_1999.png",
                 out / f"{exp_sens}_{var}_acc_{stag}_{lead}_1999.png",
                 out / f"{exp_sens}-{exp_ctrl}_{var}_acc_{stag}_{lead}_1999.png"]
-        panels = [(r_c, p_c, "pvalue", "a) DCPP-CTRL"),
-                  (r_s, p_s, "pvalue", "b) DCPP-SENS"),
-                  (r_s - r_c, boot, "quantile", "c) DCPP-SENS minus DCPP-CTRL")]
+        fields = [r_c, r_s, r_s - r_c]
+        if var in LAND_ONLY:
+            # basta mascherare il campo: significance_mask non mette la x dove e' NaN
+            fields = [af.land_seas_mask(fd).transpose(*fd.dims) for fd in fields]
+        panels = [(fields[0], p_c, "pvalue", "a) DCPP-CTRL"),
+                  (fields[1], p_s, "pvalue", "b) DCPP-SENS"),
+                  (fields[2], boot, "quantile", "c) DCPP-SENS minus DCPP-CTRL")]
         for (field, sig, kind, title), png in zip(panels, pngs):
             af.map_plot(field, sig, levels=LEVELS, title=title, type=kind, sign=sign, cmap=CMAP, antartica=False)
             plt.savefig(png, dpi=600, bbox_inches="tight")
