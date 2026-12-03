@@ -7,7 +7,8 @@ Sta qui perche' il notebook lo esegue per piu' casi in processi spawn freschi
 definite nel notebook.
 
 Ingressi:
-  modello  : {POST_DATA}/{exp}/1x1/{var}/{exp}_{var}_Amon_EC-Earth3_dcppA-hindcast_lead_{lead}_1x1_ensemble_m{stag}_rad.nc
+  modello  : {POST_DATA}/{exp}/1x1/{var}/{exp}_{var}_{realm}_EC-Earth3_dcppA-hindcast_lead_{lead}_1x1_ensemble_m{stag}_rad.nc
+             (realm Amon per tas e albedo, LImon per la neve: cercato, ne deve esistere uno solo)
   osservato: {WORK_DIR}/GLASS_1x1_{n}{stag}.nc (alb), ERA5_tas_1x1_{n}{stag}.nc (tas),
              ERA5_snd_1x1_{n}{stag}.nc (snd), con n = numero di anni della combinazione
 Uscite in WORK_DIR (le leggono ACC_plot / acc_plot_lib e cover_regression):
@@ -24,6 +25,7 @@ osservazione. Le date del modello sono portate sulla convenzione dei file
 osservati con af.season_window_time prima dell'abbinamento.
 """
 import os
+import re
 import sys
 
 _cfg = os.path.dirname(os.path.abspath(__file__))
@@ -78,9 +80,22 @@ def _lon_0_360(ds):
     return ds
 
 
+def model_file(data_path, exp, var, lead, season):
+    """File stagionale d'ensemble del modello. Il realm nel nome e' libero
+    (Amon per tas e albedo, LImon per la neve, come li scrive
+    preprocessing/03-decadal_season_aggregation): deve essercene uno solo."""
+    folder = Path(data_path) / exp / "1x1" / var
+    tail = f"_EC-Earth3_dcppA-hindcast_lead_{lead}_1x1_ensemble_m{season}_rad.nc"
+    pat = re.compile(rf"^{re.escape(f'{exp}_{var}_')}[A-Za-z0-9]+{re.escape(tail)}$")
+    found = sorted(f for f in folder.glob(f"{exp}_{var}_*{tail}") if pat.match(f.name))
+    if len(found) != 1:
+        what = "nessun file" if not found else f"{len(found)} file con realm diversi: {[f.name for f in found]}"
+        raise FileNotFoundError(f"{what} per {folder / (exp + '_' + var + '_<realm>' + tail)}")
+    return found[0]
+
+
 def _load_model(data_path, exp, var, lead, season, n_years):
-    path = f"{data_path}/{exp}/1x1/{var}/{exp}_{var}_Amon_EC-Earth3_dcppA-hindcast_lead_{lead}_1x1_ensemble_m{season}_rad.nc"
-    with xr.open_dataset(path) as ds:
+    with xr.open_dataset(model_file(data_path, exp, var, lead, season)) as ds:
         da = _lon_0_360(ds[var]).load()
     # date del modello sulla convenzione dei file osservati stagionali: con finestre
     # pari l'osservazione e' datata ~6 mesi dopo il modello (af.season_window_time)
