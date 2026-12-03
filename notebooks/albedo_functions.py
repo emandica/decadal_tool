@@ -109,7 +109,8 @@ def season_window_time(times, n_seasons, source='model'):
     consecutive (la stessa stagione in n anni di fila, es. DJF lead 0-1).
 
     Convenzione = quella dei file ERA5 stagionali (ERA5_{var}_1x1_{n}{stag}.nc,
-    da 03c_seasonal_era5_aggregation): rolling(center=True) sulla serie
+    da preprocessing/03c-era5_season_aggregation, come l'originale
+    03c_seasonal_era5_aggregation): rolling(center=True) sulla serie
     stagionale datata all'inizio della stagione; con n dispari la data e'
     quella della stagione centrale, con n pari quella della stagione subito a
     destra del centro (es. DJF 1993/94 + 1994/95 -> 1994-12-01).

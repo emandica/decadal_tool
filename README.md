@@ -18,7 +18,7 @@ decadal_tool/
 ├── notebooks/             # pipeline di calcolo e plotting
 │   ├── config.py             # percorsi centralizzati (radice sovrascrivibile via env) e file esclusi
 │   ├── albedo_functions.py   # funzioni condivise (griglie, medie, maschere, bootstrap, plotting mappe)
-│   ├── preprocessing/        # dai dati grezzi ai file aggregati (per ora: albedo mensile 00-albedo_calculation, medie annuali 01-decadal_data_aggregation, stagionali 03-decadal_season_aggregation)
+│   ├── preprocessing/        # dai dati grezzi ai file aggregati (per ora: albedo mensile 00-albedo_calculation, medie annuali 01-decadal_data_aggregation, stagionali 03-decadal_season_aggregation, ERA5 stagionale 03c-era5_season_aggregation)
 │   ├── vegetation/           # Fig. 1-2: variabilità interannuale e trend di cover e LAI
 │   ├── bias/                 # Fig. 3-4: bias globale e mappe di bias (+ bias_lib.py, bias_leadyears_lib.py)
 │   ├── skill/                # Fig. 5 e mappe ACC: skill annuale e stagionale, serie delle anomalie
@@ -121,7 +121,9 @@ inclusi nel repository per dimensione: risiedono sul cluster sotto la radice sop
 I file stagionali del modello per combinazione di lead year
 (`..._lead_{y1}-{y2}_1x1_ensemble_m{stag}_rad.nc`) sono datati alla media delle
 date d'inizio delle stagioni della finestra; i file ERA5 corrispondenti
-(`ERA5_{var}_1x1_{n}{stag}.nc`, media mobile centrata) alla stagione centrale o,
+(`ERA5_{var}_1x1_{n}{stag}.nc`, media mobile centrata, scritti da
+`preprocessing/03c-era5_season_aggregation`: per ora la neve, le altre
+variabili vengono ancora dall'originale fuori dal repository) alla stagione centrale o,
 con finestre pari, a quella subito a destra del centro: ~6 mesi dopo il
 modello. `af.season_window_time` porta le date del modello sulla convenzione di
 ERA5 e va usata prima di abbinare modello e osservazione (lo fanno
