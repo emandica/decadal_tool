@@ -53,6 +53,10 @@ OBS = {"tas": ("ERA5_tas_1x1_{n}{stag}.nc", "2t"),
        "snd": ("ERA5_snd_1x1_{n}{stag}.nc", "snd")}
 # nome della variabile nei file di uscita e suffisso
 OUT_TAG = {"tas": ("tas", "_1999_oce"), "alb": ("albedo", ""), "snd": ("snd", "")}
+# albedo: punti tenuti dove la deviazione standard interannuale e' almeno questa,
+# la stessa soglia per osservazione, CTRL e SENS (prima SENS aveva 0.005, che
+# lasciava a SENS quasi solo le zone con neve)
+ALB_STD_MIN = 0.001
 
 
 def output_files(obs_path, exp_ctrl, exp_sens, var, lead, season):
@@ -119,9 +123,7 @@ def compute_case(args):
         if var == "alb":
             # valori non validi (< 0) -> NaN, poi via i punti con variabilita' troppo bassa
             obs, ctrl, sens = (xr.where(d < 0, np.nan, d) for d in (obs, ctrl, sens))
-            obs = obs.where(obs.std("time") >= 0.001)
-            ctrl = ctrl.where(ctrl.std("time") >= 0.001)
-            sens = sens.where(sens.std("time") >= 0.005)
+            obs, ctrl, sens = (d.where(d.std("time") >= ALB_STD_MIN) for d in (obs, ctrl, sens))
 
         ctrl_anom = ctrl - ctrl.mean("time")
         sens_anom = sens - sens.mean("time")
