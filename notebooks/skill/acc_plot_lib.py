@@ -18,9 +18,15 @@ bootstrap i quantili della nulla della differenza (8, da 0.005 a 0.995).
 Pannelli: a) CTRL e b) SENS con la 'x' dove l'ACC non e' significativo
 (p-value bilaterale, type='pvalue'); c) SENS - CTRL con la 'x' dove la
 differenza non e' significativa (bootstrap a blocchi, type='quantile').
+I tre pannelli coprono la stessa area: CTRL e SENS sono disegnati solo dove
+l'ACC c'e' per tutti e due. Per l'albedo la soglia di variabilita'
+interannuale (seasonal_acc_lib.ALB_STD_MIN = 0.001) toglie a SENS gran parte
+dei tropici e dei deserti (deviazione standard 0.0001-0.0007, contro
+0.0006-0.0013 di CTRL e 0.007-0.009 di GLASS: verificato sul cluster il
+2026-12-03, albedo JJA 0-1), e CTRL da solo li' passerebbe la soglia per poco.
 L'albedo e' disegnato solo su terra (LAND_ONLY, af.land_seas_mask): sul mare
 CTRL e SENS hanno un ACC positivo quasi ovunque, che non e' skill della
-superficie; i file di ACC restano completi.
+superficie. I file di ACC restano completi.
 Uscite in OUTPUT_PATH (FIG_DIR_2025): pannelli {exp}_{var}_acc_{stag}_{lead}_1999.png
 e composito fig_acc_{var}_{stag}_{lead}_1999.png ('annual' al posto della stagione).
 """
@@ -120,7 +126,11 @@ def plot_case(args):
         pngs = [out / f"{exp_ctrl}_{var}_acc_{stag}_{lead}_1999.png",
                 out / f"{exp_sens}_{var}_acc_{stag}_{lead}_1999.png",
                 out / f"{exp_sens}-{exp_ctrl}_{var}_acc_{stag}_{lead}_1999.png"]
-        fields = [r_c, r_s, r_s - r_c]
+        # stessa area nei tre pannelli: CTRL e SENS solo dove ci sono tutti e due,
+        # cioe' dove c'e' anche la differenza (per l'albedo la soglia di variabilita'
+        # toglie a SENS molti punti tropicali che a CTRL restano)
+        both = r_c.notnull() & r_s.notnull()
+        fields = [fd.where(both) for fd in (r_c, r_s, r_s - r_c)]
         if var in LAND_ONLY:
             # basta mascherare il campo: significance_mask non mette la x dove e' NaN
             fields = [af.land_seas_mask(fd).transpose(*fd.dims) for fd in fields]
