@@ -23,6 +23,11 @@ Periodo: dalla settima data del modello (inizializzazione 1999: le
 inizializzazioni partono dal 1993) all'ultima, sugli anni comuni a CTRL, SENS e
 osservazione. Le date del modello sono portate sulla convenzione dei file
 osservati con af.season_window_time prima dell'abbinamento.
+
+Griglia: longitudini in 0-360; quelle centrate a mezzo grado (la neve di CTRL,
+-179.5..179.5) sono spostate sui gradi interi (_fix_lon, lo dice il messaggio
+del caso). CTRL, SENS e osservazione devono avere gli stessi punti, altrimenti
+errore con le tre griglie (_check_grid).
 """
 import os
 import re
@@ -73,11 +78,39 @@ def output_files(obs_path, exp_ctrl, exp_sens, var, lead, season):
             "boot": p / f"{exp_sens}-{exp_ctrl}_{name}_bootstrap_{tail}.nc"}
 
 
-def _lon_0_360(ds):
-    """Longitudini in 0-360 crescenti (alcuni file di neve sono in -180/180)."""
-    if (ds["lon"] < 0).any():
-        ds = ds.assign_coords(lon=ds["lon"] % 360).sortby("lon")
-    return ds
+def _fix_lon(da):
+    """Longitudini in 0-360 crescenti (alcuni file di neve sono in -180/180).
+
+    Se sono tutte centrate a mezzo grado (la neve di CTRL: -179.5..179.5,
+    contro 0..359 di SENS e di ERA5) le riporta sui gradi interi spostandole
+    di -0.5 gradi, come cover_mechanism/mechanism_lib._fix_grid e
+    cover_regression/cover_tas_lib._load_snow_ensemble: errore di posizione
+    al massimo mezzo grado. Ritorna (da, True se spostate)."""
+    lon = np.asarray(da["lon"].values, dtype=float)
+    frac = lon % 1
+    shifted = bool(not np.allclose(frac, 0, atol=1e-6) and np.allclose(frac, 0.5, atol=1e-6))
+    if shifted:
+        lon = np.round(lon - 0.5, 4)
+    if shifted or (lon < 0).any():
+        da = da.assign_coords(lon=lon % 360).sortby("lon")
+    return da, shifted
+
+
+def _check_grid(fields):
+    """fields: dict nome -> DataArray. Errore se lat o lon non sono gli stessi
+    punti in tutti (a meno di 1e-3 gradi, in qualunque ordine), con le
+    griglie di tutti nel messaggio. Senza questo controllo alb_corr
+    calcolerebbe l'ACC solo sui punti in comune, senza dirlo."""
+    def desc(x):
+        return (f"lat {x['lat'].values.min():g}..{x['lat'].values.max():g} ({x.sizes['lat']}), "
+                f"lon {x['lon'].values.min():g}..{x['lon'].values.max():g} ({x.sizes['lon']})")
+    ref = next(iter(fields.values()))
+    for da in fields.values():
+        for d in ("lat", "lon"):
+            a, b = np.sort(ref[d].values), np.sort(da[d].values)
+            if a.size != b.size or not np.allclose(a, b, atol=1e-3):
+                raise ValueError(f"griglie diverse lungo '{d}': "
+                                 + "; ".join(f"{n} {desc(x)}" for n, x in fields.items()))
 
 
 def model_file(data_path, exp, var, lead, season):
@@ -96,17 +129,17 @@ def model_file(data_path, exp, var, lead, season):
 
 def _load_model(data_path, exp, var, lead, season, n_years):
     with xr.open_dataset(model_file(data_path, exp, var, lead, season)) as ds:
-        da = _lon_0_360(ds[var]).load()
+        da, shifted = _fix_lon(ds[var].load())
     # date del modello sulla convenzione dei file osservati stagionali: con finestre
     # pari l'osservazione e' datata ~6 mesi dopo il modello (af.season_window_time)
-    return da.assign_coords(time=af.season_window_time(da["time"].values, n_years, "model"))
+    return da.assign_coords(time=af.season_window_time(da["time"].values, n_years, "model")), shifted
 
 
 def _load_obs(obs_path, var, season, n_years):
     fname, name = OBS[var]
     with xr.open_dataset(Path(obs_path) / fname.format(n=n_years, stag=season)) as ds:
-        da = _lon_0_360(ds[name]).load().rename(var)
-    return da.assign_coords(time=af.season_window_time(da["time"].values, n_years, "obs"))
+        da, shifted = _fix_lon(ds[name].load().rename(var))
+    return da.assign_coords(time=af.season_window_time(da["time"].values, n_years, "obs")), shifted
 
 
 def compute_case(args):
@@ -123,9 +156,11 @@ def compute_case(args):
             raise ValueError(f"variabile non prevista: {var} (solo {', '.join(OUT_TAG)})")
         y1, y2 = (int(x) for x in lead.split("-"))
         n_years = y2 - y1 + 1
-        ctrl = _load_model(data_path, exp_ctrl, var, lead, season, n_years)
-        sens = _load_model(data_path, exp_sens, var, lead, season, n_years)
-        obs = _load_obs(obs_path, var, season, n_years)
+        ctrl, sh_c = _load_model(data_path, exp_ctrl, var, lead, season, n_years)
+        sens, sh_s = _load_model(data_path, exp_sens, var, lead, season, n_years)
+        obs, sh_o = _load_obs(obs_path, var, season, n_years)
+        shifted = [n for n, s in ((exp_ctrl, sh_c), (exp_sens, sh_s), ("osservazione", sh_o)) if s]
+        _check_grid({exp_ctrl: ctrl, exp_sens: sens, "osservazione": obs})
 
         # dal 1999 (settima data del modello) alla fine, sugli anni comuni
         t0, t1 = ctrl["time"].values[FIRST], ctrl["time"].values[-1]
@@ -157,6 +192,7 @@ def compute_case(args):
         for key, da in (("r_ctrl", r_c), ("p_ctrl", p_c), ("r_sens", r_s), ("p_sens", p_s), ("boot", boot)):
             da.to_dataset(name=var).to_netcdf(files[key])
         years = common.astype("datetime64[Y]").astype(int) + 1970
-        return f"{var} {season} {lead} ok ({common.size} anni, {years[0]}-{years[-1]})"
+        note = f"; lon di {', '.join(shifted)} spostate di 0.5 gradi" if shifted else ""
+        return f"{var} {season} {lead} ok ({common.size} anni, {years[0]}-{years[-1]}{note})"
     except Exception as e:
         return f"{var} {season} {lead} ERRORE: {type(e).__name__}: {e}"
