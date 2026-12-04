@@ -79,6 +79,7 @@ UNITS = {"tas": "K", "alb": "-", "snd": "m", "cvh": "frazione", "cvl": "frazione
 PERM_SNOW = 1.0                      # m: neve permanente (ghiacciai), tolta dalle mappe di delta snd
 COVER_MIN = 0.01                     # LAI solo dove la cover media del suo tipo e' almeno l'1% (come Fig. 1-2)
 LAI_COVER = {"lai_hv": "cvh", "lai_lv": "cvl"}
+LAND_ONLY = {"alb"}                  # mappe solo su terra (land_mask): sul mare l'albedo segue il ghiaccio marino
 SEASON_COLORS = {"DJF": "tab:blue", "MAM": "tab:green", "JJA": "tab:red", "SON": "tab:orange"}
 STRATA_COLORS = ["tab:blue", "tab:orange", "tab:green", "tab:purple"]
 
@@ -694,7 +695,7 @@ def auto_levels(data, n=10):
 
 
 def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PERM_SNOW,
-              cover_min=COVER_MIN):
+              cover_min=COVER_MIN, land_only=LAND_ONLY):
     """Una mappa per variabile (af.map_plot, come le altre figure): differenza
     di stato medio SENS - CTRL. Per le variabili del modello la 'x' marca i
     punti NON significativi (p >= 1 - sign, bootstrap a blocchi); la
@@ -703,7 +704,10 @@ def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PE
     (cover_delta; None = ovunque). Nella mappa della neve la
     neve permanente (sopra perm_snow m in tutte le stagioni, permanent_snow) e'
     grigia: altrimenti i bordi dei ghiacciai fissano la scala e la neve
-    stagionale non si vede. perm_snow=None la lascia. Ritorna i PNG."""
+    stagionale non si vede. perm_snow=None la lascia. Le variabili in
+    land_only (l'albedo) sono disegnate solo sulle terre di land_mask, come
+    nelle relazioni e nelle mappe di ACC: sul mare l'albedo segue il ghiaccio
+    marino, che con la vegetazione non c'entra. Ritorna i PNG."""
     pngs = []
     for var in variables:
         try:
@@ -724,6 +728,10 @@ def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PE
                         delta, p = delta.where(~perm), p.where(~perm)
                         print(f"  snd {season} lead{lead}: {int(perm.sum())} punti di neve permanente "
                               f"(> {perm_snow:g} m tutto l'anno) in grigio")
+            if land_only and var in land_only:
+                # anche p: significance_mask non mette comunque la x dove il campo e' NaN
+                land = land_mask(delta)
+                delta, p = delta.where(land), p.where(land)
         except (FileNotFoundError, ValueError) as e:
             print(f"  {var} {season} lead{lead}: saltata ({e})")
             continue
