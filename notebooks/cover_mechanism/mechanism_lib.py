@@ -87,17 +87,15 @@ def _fix_grid(da):
     """Nomi lat/lon, longitudini in [0, 360), coordinate arrotondate e ordinate.
 
     Se le longitudini sono centrate a mezzo grado (visto per il file 'snd' di
-    CTRL: -179.5..179.5 invece di 0..359), le riporta sui gradi interi come
-    fa cover_tas_lib._load_snow_ensemble (errore di posizione max 0.5 gradi).
+    CTRL: -179.5..179.5 invece di 0..359), il campo e' interpolato sui gradi
+    interi (af.lon_to_integer_grid, come seasonal_acc_lib e cover_tas_lib):
+    spostare le etichette di 0.5 gradi creava dipoli nella differenza di neve.
     Le latitudini non si toccano: se fossero diverse, _common_grid lo segnala."""
     ren = {k: v for k, v in (("latitude", "lat"), ("longitude", "lon")) if k in da.dims}
     if ren:
         da = da.rename(ren)
-    lon = np.asarray(da["lon"].values, dtype=float)
-    frac = lon % 1
-    if not np.allclose(frac, 0, atol=1e-6) and np.allclose(frac, 0.5, atol=1e-6):
-        lon = lon - 0.5
-    da = da.assign_coords(lon=np.round(lon % 360, 4),
+    da, _ = af.lon_to_integer_grid(da)
+    da = da.assign_coords(lon=np.round(np.asarray(da["lon"].values, dtype=float), 4),
                           lat=np.round(np.asarray(da["lat"].values, dtype=float), 4))
     return da.sortby("lat").sortby("lon")
 

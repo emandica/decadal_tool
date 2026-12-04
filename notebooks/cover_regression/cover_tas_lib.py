@@ -188,17 +188,16 @@ def _load_snow_ensemble(exp, lead, var="snd"):
     CTRL (tas, alb) non hanno questo problema, sembra specifico del
     postprocessing di questo file. Rilevato dai valori frazionari (non
     dall'esperimento, cosi' il fix si applica solo se serve davvero) e
-    corretto riportando la griglia sui gradi interi (errore posizionale
-    max 0.5 gradi, trascurabile per il box 22x22 gradi usato qui)."""
+    corretto interpolando il campo sui gradi interi (af.lon_to_integer_grid,
+    media dei due punti vicini: spostare le etichette di 0.5 gradi creava
+    dipoli dove la neve cambia bruscamente)."""
     ds = xr.open_dataset(
         POST_DATA / exp / "1x1" / var /
         f"{exp}_{var}_Amon_EC-Earth3_dcppA-hindcast_lead_{lead}_1x1_ensemble_rad.nc")
+    da = ds[var]
     if var == "snd":
-        lon = ds["lon"]
-        if not np.allclose(lon.values % 1, 0, atol=1e-6):
-            lon = lon - 0.5
-        ds = ds.assign_coords(lon=lon % 360).sortby("lon")
-    em = ds[var].mean("member")
+        da, _ = af.lon_to_integer_grid(da)
+    em = da.mean("member")
     em = em.assign_coords(time=pd.to_datetime(em["time"].values).year)
     # visto sul cluster: SENS lead 0-1 ha un timestamp grezzo in piu' che
     # collassa sullo stesso anno solare di un altro (2012 duplicato) ->

@@ -104,6 +104,45 @@ def mask_by_cover(field, cover, thr):
     return field.where(c >= thr)
 
 
+def lon_to_integer_grid(da):
+    """Longitudini in [0, 360) crescenti e, se sono tutte a mezzo grado, campo
+    riportato sui gradi interi. Ritorna (da, True se interpolato).
+
+    Il file della neve di CTRL (a1ua, 'snd') ha longitudini -179.5..179.5,
+    SENS ed ERA5 0..359 (latitudini uguali). Il valore su ogni grado intero e'
+    la media dei due punti vicini a mezzo grado (interpolazione lineare a meta'
+    strada, centrata); dove uno dei due e' NaN (coste) resta l'altro.
+    Spostare le etichette di 0.5 gradi, come si faceva prima, spostava il campo
+    verso ovest: dove la neve cambia bruscamente (bordi della Groenlandia,
+    coste dell'Alaska, Karakoram) la differenza SENS - CTRL aveva dipoli fino
+    a +-0.8 m (visti nelle mappe di cover_mechanism il 2026-12-04).
+    Le etichette sono giuste, i dati sono davvero a mezzo grado (verificato sul
+    cluster il 2026-12-04, clima DJF lead 3-4): l'RMS CTRL - SENS e' minimo
+    leggendo CTRL alle sue longitudini (0.28 m) e uguale spostandolo di -0.5 o
+    di +0.5 (0.48 e 0.47 m). Con la stessa griglia e le longitudini scritte
+    male uno dei due spostamenti avrebbe dato il minimo. Il tas mensile 1x1 di
+    CTRL e' invece su 0..359 (cdo remapbil,r360x180, come SENS).
+    Funziona solo su un giro completo a passo 1 grado (360 punti), altrimenti
+    errore."""
+    lon = np.asarray(da['lon'].values, dtype=float)
+    frac = lon % 1
+    half = bool(not np.allclose(frac, 0, atol=1e-6) and np.allclose(frac, 0.5, atol=1e-6))
+    if half or (lon < 0).any() or (lon >= 360).any() or not np.all(np.diff(lon) > 0):
+        da = da.assign_coords(lon=np.round(lon % 360, 4)).sortby('lon')
+    if not half:
+        return da, False
+    lon = np.asarray(da['lon'].values, dtype=float)
+    if lon.size != 360 or not np.allclose(np.diff(lon), 1.0):
+        raise ValueError(f"longitudini a mezzo grado ma non un giro completo a passo 1 ({lon.size} punti, "
+                         f"{lon.min():g}..{lon.max():g}): interpolazione non applicabile")
+    west = da.roll(lon=1, roll_coords=False)          # in posizione i il punto a lon[i] - 1
+    out = xr.concat([west, da], dim='_vicini').mean('_vicini', skipna=True, keep_attrs=True)
+    out = out.assign_coords(lon=np.round(lon - 0.5, 4))   # meta' strada tra lon[i] - 1 e lon[i]
+    if np.issubdtype(da.dtype, np.floating):
+        out = out.astype(da.dtype)
+    return out, True
+
+
 def season_window_time(times, n_seasons, source='model'):
     """Date comuni, per modello ed ERA5, delle medie di n_seasons stagioni
     consecutive (la stessa stagione in n anni di fila, es. DJF lead 0-1).

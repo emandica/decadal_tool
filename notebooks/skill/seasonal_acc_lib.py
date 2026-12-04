@@ -25,9 +25,9 @@ osservazione. Le date del modello sono portate sulla convenzione dei file
 osservati con af.season_window_time prima dell'abbinamento.
 
 Griglia: longitudini in 0-360; quelle centrate a mezzo grado (la neve di CTRL,
--179.5..179.5) sono spostate sui gradi interi (_fix_lon, lo dice il messaggio
-del caso). CTRL, SENS e osservazione devono avere gli stessi punti, altrimenti
-errore con le tre griglie (_check_grid).
+-179.5..179.5) sono interpolate sui gradi interi (_fix_lon, lo dice il
+messaggio del caso). CTRL, SENS e osservazione devono avere gli stessi punti,
+altrimenti errore con le tre griglie (_check_grid).
 """
 import os
 import re
@@ -82,18 +82,12 @@ def _fix_lon(da):
     """Longitudini in 0-360 crescenti (alcuni file di neve sono in -180/180).
 
     Se sono tutte centrate a mezzo grado (la neve di CTRL: -179.5..179.5,
-    contro 0..359 di SENS e di ERA5) le riporta sui gradi interi spostandole
-    di -0.5 gradi, come cover_mechanism/mechanism_lib._fix_grid e
-    cover_regression/cover_tas_lib._load_snow_ensemble: errore di posizione
-    al massimo mezzo grado. Ritorna (da, True se spostate)."""
-    lon = np.asarray(da["lon"].values, dtype=float)
-    frac = lon % 1
-    shifted = bool(not np.allclose(frac, 0, atol=1e-6) and np.allclose(frac, 0.5, atol=1e-6))
-    if shifted:
-        lon = np.round(lon - 0.5, 4)
-    if shifted or (lon < 0).any():
-        da = da.assign_coords(lon=lon % 360).sortby("lon")
-    return da, shifted
+    contro 0..359 di SENS e di ERA5) il campo e' interpolato sui gradi interi
+    con la media dei due punti vicini (af.lon_to_integer_grid, come
+    cover_mechanism/mechanism_lib._fix_grid e
+    cover_regression/cover_tas_lib._load_snow_ensemble). Ritorna (da, True se
+    interpolato)."""
+    return af.lon_to_integer_grid(da)
 
 
 def _check_grid(fields):
@@ -192,7 +186,7 @@ def compute_case(args):
         for key, da in (("r_ctrl", r_c), ("p_ctrl", p_c), ("r_sens", r_s), ("p_sens", p_s), ("boot", boot)):
             da.to_dataset(name=var).to_netcdf(files[key])
         years = common.astype("datetime64[Y]").astype(int) + 1970
-        note = f"; lon di {', '.join(shifted)} spostate di 0.5 gradi" if shifted else ""
+        note = f"; {', '.join(shifted)} interpolato dal mezzo grado ai gradi interi di lon" if shifted else ""
         return f"{var} {season} {lead} ok ({common.size} anni, {years[0]}-{years[-1]}{note})"
     except Exception as e:
         return f"{var} {season} {lead} ERRORE: {type(e).__name__}: {e}"
