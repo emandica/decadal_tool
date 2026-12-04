@@ -76,6 +76,7 @@ BOX = (54, 70, 88, 110)              # box Siberia (LAT_MIN, LAT_MAX, LON_MIN, L
 SEASON_START_MONTH = {"DJF": 12, "MAM": 3, "JJA": 6, "SON": 9}
 UNITS = {"tas": "K", "alb": "-", "snd": "m", "cvh": "frazione", "cvl": "frazione",
          "cvt": "frazione", "lai_hv": "m2/m2", "lai_lv": "m2/m2"}
+PERM_SNOW = 1.0                      # m: neve permanente (ghiacciai), tolta dalle mappe di delta snd
 SEASON_COLORS = {"DJF": "tab:blue", "MAM": "tab:green", "JJA": "tab:red", "SON": "tab:orange"}
 STRATA_COLORS = ["tab:blue", "tab:orange", "tab:green", "tab:purple"]
 
@@ -370,6 +371,28 @@ def snow_mask(out_dir, season, lead, template, thr):
     return (clim > thr).reindex_like(template, fill_value=False)
 
 
+def permanent_snow(out_dir, lead, thr=PERM_SNOW, seasons=SEASONS):
+    """Neve permanente (ghiacciai, calotte): punti dove la neve media di CTRL e
+    SENS supera thr in tutte le stagioni dello stesso lead. None se manca il
+    file di snd di una stagione.
+
+    Sui ghiacciai la neve del modello e' di metri (fino a 33.3 m) e cambia di
+    colpo al bordo: le griglie 1x1 di CTRL e SENS, ottenute in modo diverso,
+    non coincidono esattamente e la differenza li' arriva a +-13 m (bordo della
+    Groenlandia, isole artiche canadesi, Alaska, Karakoram, Patagonia). Visto
+    sul cluster il 2026-12-04 (DJF lead 1): 371 dei 388 punti con
+    |delta snd| > 0.3 m hanno neve > 1 m tutto l'anno; con soglia 0.5 o 2 m i
+    punti di neve permanente sono quasi gli stessi (7307, 7301, 7289)."""
+    clims = []
+    for season in seasons:
+        try:
+            ds = open_model_delta(out_dir, "snd", season, lead)
+        except FileNotFoundError:
+            return None
+        clims.append(0.5 * (ds["clim_ctrl"] + ds["clim_sens"]))
+    return xr.concat(clims, dim="season").min("season") > thr
+
+
 def strata(kind, out_dir, season, lead, template, snow_thr):
     """Sottoinsiemi di pixel su cui calcolare la relazione separatamente:
     'neve' (con / senza neve) oppure 'lat' (fasce di latitudine)."""
@@ -635,11 +658,14 @@ def auto_levels(data, n=10):
     return [float(-e) for e in edges[::-1]] + [0.0] + [float(e) for e in edges]
 
 
-def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95):
+def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PERM_SNOW):
     """Una mappa per variabile (af.map_plot, come le altre figure): differenza
     di stato medio SENS - CTRL. Per le variabili del modello la 'x' marca i
     punti NON significativi (p >= 1 - sign, bootstrap a blocchi); la
-    vegetazione e' prescritta, quindi senza test. Ritorna i PNG."""
+    vegetazione e' prescritta, quindi senza test. Nella mappa della neve la
+    neve permanente (sopra perm_snow m in tutte le stagioni, permanent_snow) e'
+    grigia: altrimenti i bordi dei ghiacciai fissano la scala e la neve
+    stagionale non si vede. perm_snow=None la lascia. Ritorna i PNG."""
     pngs = []
     for var in variables:
         try:
@@ -650,6 +676,16 @@ def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95):
             else:
                 ds = open_model_delta(out_dir, var, season, lead)
                 delta, p, cmap = ds["delta"], ds["p"], "bwr"
+                if var == "snd" and perm_snow is not None:
+                    perm = permanent_snow(out_dir, lead, perm_snow)
+                    if perm is None:
+                        print(f"  snd {season} lead{lead}: neve permanente NON tolta "
+                              f"(manca il file snd di qualche stagione di questo lead)")
+                    else:
+                        perm = perm.reindex_like(delta, fill_value=False)
+                        delta, p = delta.where(~perm), p.where(~perm)
+                        print(f"  snd {season} lead{lead}: {int(perm.sum())} punti di neve permanente "
+                              f"(> {perm_snow:g} m tutto l'anno) in grigio")
         except (FileNotFoundError, ValueError) as e:
             print(f"  {var} {season} lead{lead}: saltata ({e})")
             continue
