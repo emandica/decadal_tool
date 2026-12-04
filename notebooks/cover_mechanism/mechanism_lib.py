@@ -77,6 +77,8 @@ SEASON_START_MONTH = {"DJF": 12, "MAM": 3, "JJA": 6, "SON": 9}
 UNITS = {"tas": "K", "alb": "-", "snd": "m", "cvh": "frazione", "cvl": "frazione",
          "cvt": "frazione", "lai_hv": "m2/m2", "lai_lv": "m2/m2"}
 PERM_SNOW = 1.0                      # m: neve permanente (ghiacciai), tolta dalle mappe di delta snd
+COVER_MIN = 0.01                     # LAI solo dove la cover media del suo tipo e' almeno l'1% (come Fig. 1-2)
+LAI_COVER = {"lai_hv": "cvh", "lai_lv": "cvl"}
 SEASON_COLORS = {"DJF": "tab:blue", "MAM": "tab:green", "JJA": "tab:red", "SON": "tab:orange"}
 STRATA_COLORS = ["tab:blue", "tab:orange", "tab:green", "tab:purple"]
 
@@ -315,27 +317,57 @@ def open_model_delta(out_dir, var, season, lead):
         return ds.load()
 
 
-def cover_delta(out_dir, var, season, years):
+def cover_mean(out_dir, cover_var, years, seasons=SEASONS):
+    """Cover media di CTRL e di SENS (cover efficace dei file cover_<var>_<stagione>.nc)
+    su tutte le stagioni e sugli anni dati: la cover dell'anno, come per il trend
+    stagionale del LAI (seasons/02-lai_trend_seasons). Ritorna (ctrl, sens)."""
+    parts = {"ctrl": [], "sens": []}
+    for season in seasons:
+        path = Path(out_dir) / f"cover_{cover_var}_{season}.nc"
+        if not path.exists():
+            raise FileNotFoundError(f"manca {path.name}: eseguire prima 01-mean_state_delta")
+        with xr.open_dataset(path) as ds:
+            ds = ds.load()
+        ds = ds.sel(time=np.intersect1d(years, ds["time"].values))
+        for role in parts:
+            parts[role].append(ds[role])
+    return tuple(xr.concat(parts[role], dim="time").mean("time") for role in ("ctrl", "sens"))
+
+
+def cover_delta(out_dir, var, season, years, cover_min=COVER_MIN):
     """Delta di vegetazione SENS - CTRL per anno, sugli anni richiesti (quelli
-    disponibili). var='cvt' = cvh + cvl."""
+    disponibili). var='cvt' = cvh + cvl.
+
+    LAI (lai_hv, lai_lv): il LAI di ogni esperimento resta solo dove la cover
+    media del suo tipo (cvh, cvl: cover_mean) e' almeno cover_min, come Fig. 1-2
+    (af.mask_by_cover); il delta quindi solo dove lo sono tutti e due.
+    LPJ-GUESS (CTRL) da' LAI anche dove quel tipo quasi non c'e' (lai_hv nel
+    Sahara e in Arabia), e li' il LAI non ha effetto sul modello (cover
+    efficace = cv*(1-exp(-k*LAI))). cover_min=None: LAI ovunque, come prima."""
     if var == "cvt":
         return cover_delta(out_dir, "cvh", season, years) + cover_delta(out_dir, "cvl", season, years)
     path = Path(out_dir) / f"cover_{var}_{season}.nc"
     if not path.exists():
         raise FileNotFoundError(f"manca {path.name}: eseguire prima 01-mean_state_delta")
     with xr.open_dataset(path) as ds:
-        d = (ds["sens"] - ds["ctrl"]).load()
+        ctrl, sens = ds["ctrl"].load(), ds["sens"].load()
+    if var in LAI_COVER and cover_min is not None:
+        c_ctrl, c_sens = cover_mean(out_dir, LAI_COVER[var], years)
+        ctrl = af.mask_by_cover(ctrl, c_ctrl, cover_min)
+        sens = af.mask_by_cover(sens, c_sens, cover_min)
+    d = sens - ctrl
     return d.sel(time=np.intersect1d(years, d["time"].values))
 
 
-def per_year_delta(out_dir, var, season, lead, years=None):
+def per_year_delta(out_dir, var, season, lead, years=None, cover_min=COVER_MIN):
     """Delta SENS - CTRL per anno (time, lat, lon) per una variabile del
     modello o di vegetazione. Per la vegetazione, gli anni sono quelli del
-    lead del modello (years, o se None quelli di tas per quel lead)."""
+    lead del modello (years, o se None quelli di tas per quel lead); per il
+    LAI, cover_min come in cover_delta."""
     if var in COVER_KINDS:
         if years is None:
             years = open_model_delta(out_dir, "tas", season, lead)["time"].values
-        return cover_delta(out_dir, var, season, years)
+        return cover_delta(out_dir, var, season, years, cover_min)
     return open_model_delta(out_dir, var, season, lead)["d"]
 
 
@@ -524,11 +556,14 @@ def _label(v):
 
 
 def plot_relation(out_dir, xvar, yvar, kind, lead, png, seasons=SEASONS, box=BOX,
-                  snow_thr=0.01, n_bins=10, n_bins_box=5, n_boot=1000, max_points=3000):
+                  snow_thr=0.01, n_bins=10, n_bins_box=5, n_boot=1000, max_points=3000,
+                  cover_min=COVER_MIN):
     """Una figura per (x, y): righe = dominio (terre globali, box Siberia),
     colonne = stagioni. In ogni pannello la nuvola dei pixel (grigia), le
     medie per classe di x con l'intervallo bootstrap al 95% per ciascuno
     strato, e in legenda pendenza [IC 95%], r e numero di pixel.
+    Per il LAI solo i pixel con la cover del suo tipo >= cover_min in tutti e
+    due gli esperimenti (cover_delta).
     Ritorna la tabella delle statistiche (un rigo per pannello e strato)."""
     domains = ("Terre (>60S)", f"Siberia {box[0]}-{box[1]}N {box[2]}-{box[3]}E")
     fig, axes = plt.subplots(2, len(seasons), figsize=(5.2 * len(seasons), 9.5), squeeze=False)
@@ -536,8 +571,8 @@ def plot_relation(out_dir, xvar, yvar, kind, lead, png, seasons=SEASONS, box=BOX
     rng = np.random.default_rng(0)
     for j, season in enumerate(seasons):
         try:
-            dy = per_year_delta(out_dir, yvar, season, lead)
-            dx = per_year_delta(out_dir, xvar, season, lead, years=dy["time"].values)
+            dy = per_year_delta(out_dir, yvar, season, lead, cover_min=cover_min)
+            dx = per_year_delta(out_dir, xvar, season, lead, years=dy["time"].values, cover_min=cover_min)
             dx, dy = paired(dx, dy, f"{xvar}/{yvar} {season} lead{lead}")
         except (FileNotFoundError, ValueError) as e:
             for i in range(2):
@@ -658,11 +693,14 @@ def auto_levels(data, n=10):
     return [float(-e) for e in edges[::-1]] + [0.0] + [float(e) for e in edges]
 
 
-def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PERM_SNOW):
+def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PERM_SNOW,
+              cover_min=COVER_MIN):
     """Una mappa per variabile (af.map_plot, come le altre figure): differenza
     di stato medio SENS - CTRL. Per le variabili del modello la 'x' marca i
     punti NON significativi (p >= 1 - sign, bootstrap a blocchi); la
-    vegetazione e' prescritta, quindi senza test. Nella mappa della neve la
+    vegetazione e' prescritta, quindi senza test. Il LAI e' disegnato solo
+    dove la cover del suo tipo e' >= cover_min in tutti e due gli esperimenti
+    (cover_delta; None = ovunque). Nella mappa della neve la
     neve permanente (sopra perm_snow m in tutte le stagioni, permanent_snow) e'
     grigia: altrimenti i bordi dei ghiacciai fissano la scala e la neve
     stagionale non si vede. perm_snow=None la lascia. Ritorna i PNG."""
@@ -670,7 +708,7 @@ def plot_maps(out_dir, season, lead, variables, fig_dir, sign=0.95, perm_snow=PE
     for var in variables:
         try:
             if var in COVER_KINDS:
-                delta = per_year_delta(out_dir, var, season, lead).mean("time")
+                delta = per_year_delta(out_dir, var, season, lead, cover_min=cover_min).mean("time")
                 p = xr.zeros_like(delta)
                 cmap = "BrBG"
             else:
