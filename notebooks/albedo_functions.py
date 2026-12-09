@@ -38,6 +38,9 @@ def fix_longitude(ds):
     return ds
 
 ##################################################################################
+END_OF_MONTH_TOL = pd.Timedelta(hours=12)   # fix_monthly_time: date cosi' vicine alla fine del mese = inizio del mese dopo
+
+
 def fix_monthly_time(da, path, return_shift=False, verbose=True):
     """Data di ogni media mensile -> primo giorno del mese a cui si riferisce.
 
@@ -58,12 +61,30 @@ def fix_monthly_time(da, path, return_shift=False, verbose=True):
     della data. In ogni caso la data diventa il primo giorno del mese, cosi'
     SENS e CTRL hanno date confrontabili anche in .sel(time=slice(...)).
 
+    Prima di tutto, una data a meno di END_OF_MONTH_TOL (12 ore) dalla fine di
+    un mese (dopo le 12:00 dell'ultimo giorno) e' presa come le 00:00 del primo
+    giorno del mese dopo, e lo si dice sempre (caso raro). Nella neve di SENS
+    snd_s2011-r3i1p1f1_201111-201210_1x1.nc, datata al mese dopo come gli
+    altri file di SENS, l'ultima media (ottobre)
+    porta 2012-10-31 18:00 invece di 2012-11-01 00:00: probabilmente mancava
+    l'ultimo passo a 6 ore, i dati di ottobre sono giusti (verificato sul
+    cluster il 2026-12-09). Senza questo i mesi del file sarebbero due ottobre
+    e l'aggregazione stagionale si fermava. Le date a meta' mese o al primo
+    del mese non cambiano.
+
     da: DataArray o Dataset con 'time'; path: il file da cui viene.
     return_shift=True: ritorna anche True/False (date spostate o no).
     verbose=False: niente messaggio quando sposta le date (per chi apre
     centinaia di file e conta da se' quelli corretti)."""
     name = Path(str(path)).name
-    months = pd.DatetimeIndex(pd.to_datetime(da['time'].values)).to_period('M')
+    times = pd.DatetimeIndex(pd.to_datetime(da['time'].values))
+    next_start = (times.to_period('M') + 1).to_timestamp()
+    near_end = np.asarray((next_start - times) < END_OF_MONTH_TOL)
+    if near_end.any():
+        print(f'{name}: {", ".join(str(t) for t in times[near_end])} a meno di '
+              f'{END_OF_MONTH_TOL / pd.Timedelta(hours=1):g} ore dalla fine del mese: presa come inizio del mese dopo')
+        times = times.where(~near_end, next_start)
+    months = times.to_period('M')
     if not months.is_unique or not months.is_monotonic_increasing:
         raise ValueError(f'{name}: mesi ripetuti o non ordinati')
     shifted = False
