@@ -22,6 +22,19 @@ Portato da decadal_tool/decadal/00-process_2025/03-decadal_season_aggregation
 5. Le combinazioni in config.EXCLUDED (es. tas e albedo di a52o s1993
    r3i1p1f1, copia di r4) si saltano anche se i file ci sono: in uscita quel
    membro non ha quelle inizializzazioni.
+6. SON = settembre-novembre: settembre e ottobre dal file del lead year,
+   novembre dal primo mese del file del lead year dopo (stessa
+   inizializzazione e membro). L'originale aveva SON = settembre-ottobre,
+   mentre ERA5 (ERA5_{var}_1x1_SON.nc) e' settembre-novembre: dal 1999 al
+   2018 la SON del modello risultava piu' calda di 0.53 K globale, 1.56 K
+   sulla terra e 0.06 K sul mare (verificato sul cluster il 2026-12-10).
+   Il lead 4 non ha SON (non c'e' un lead year dopo), e nemmeno un lead year
+   il cui file dopo manca; quindi niente serie SON del lead 4 ne'
+   combinazioni SON che arrivano al lead 4. I file con quei nomi rimasti da
+   prima (SON di due mesi) vengono spostati in OBSOLETE_DIR, una
+   sottocartella che i glob di chi legge non vedono.
+7. seasons (argomento facoltativo di run_member): si possono rifare solo
+   alcune stagioni (es. solo SON); i file delle altre non si toccano.
 
 Per il resto stessi passaggi e stessi nomi di file dell'originale, cosi' i
 notebook che li leggono (seasons/, cover_mechanism/) non cambiano. In
@@ -36,10 +49,11 @@ In OUT_PATH = POST_DATA/<exp>/1x1/<var>:
   <exp>_<var>_<realm>_EC-Earth3_dcppA-hindcast_<m>_lead_<y1>-<y2>_1x1_m<stag>_rad.nc
   <exp>_<var>_<realm>_EC-Earth3_dcppA-hindcast_lead_<y1>-<y2>_1x1_ensemble_m<stag>_rad.nc
 
-Stagioni come l'originale: ogni file mensile copre nov(a) - ott(a+1);
-novembre si scarta, poi DJF = dic-feb, MAM, JJA e SON = set-ott (2 soli mesi:
-novembre sta nel file dell'anno dopo). Etichetta = primo giorno della
-stagione (resample trimestrale 'QS-DEC'), uguale a quella dell'originale.
+Stagioni: ogni file mensile copre nov(a) - ott(a+1); il suo novembre (che
+appartiene alla SON dell'anno prima) si scarta, poi DJF = dic-feb, MAM, JJA e
+SON = set-nov con novembre(a+1) preso dal file dopo (punto 6). Etichetta =
+primo giorno della stagione (resample trimestrale 'QS-DEC'), uguale a quella
+dell'originale.
 """
 import os
 import re
@@ -67,8 +81,9 @@ import albedo_functions as af
 
 SEASONS = ["DJF", "MAM", "JJA", "SON"]
 SEASON_OF_START_MONTH = {12: "DJF", 3: "MAM", 6: "JJA", 9: "SON"}
-MONTHS_PER_SEASON = {"DJF": 3, "MAM": 3, "JJA": 3, "SON": 2}   # SON senza novembre, come l'originale
+MONTHS_PER_SEASON = {"DJF": 3, "MAM": 3, "JJA": 3, "SON": 3}   # SON con il novembre del file dopo
 N_LEADS = 5
+OBSOLETE_DIR = "obsoleti_SON_2mesi"   # sottocartella per i file che non vanno piu' prodotti (punto 6)
 TIME_ENCODING = {"time": {"units": "days since 1994-06-01T12:00:00", "dtype": "float64"}}  # come l'originale
 
 
@@ -109,9 +124,9 @@ def _check_variable(ds, var, path):
                          f"(il file contiene {list(ds.data_vars)}): non e' il file atteso, fermarsi e controllare")
 
 
-def seasonal_means(path, var):
-    """Medie stagionali della variabile 'var' di un file mensile nov-ott:
-    (dict stagione -> Dataset con un solo tempo, True se le date sono state
+def load_months(path, var):
+    """I 12 mesi nov-ott della variabile 'var' di un file mensile, con le date
+    sistemate da af.fix_monthly_time: (Dataset, True se le date sono state
     spostate)."""
     with xr.open_dataset(path) as ds:
         _check_variable(ds, var, path)
@@ -121,16 +136,48 @@ def seasonal_means(path, var):
     if ds.sizes["time"] != 12 or months[0] != 11:
         raise ValueError(f"{Path(path).name}: attesi 12 mesi da novembre, trovati {ds.sizes['time']} "
                          f"da {str(ds['time'].values[0])[:7]}")
-    ds = ds.isel(time=slice(1, None))            # via novembre, come l'originale
+    return ds, shifted
+
+
+def seasonal_means(ds, next_ds=None, name="", next_name=""):
+    """Medie stagionali di un lead year (ds: i 12 mesi nov-ott di load_months).
+    SON = set-ott di ds + novembre di next_ds (i mesi del lead year dopo, stessa
+    inizializzazione e membro); senza next_ds niente SON. name, next_name: nomi
+    dei file, per i messaggi d'errore. Ritorna dict stagione -> Dataset con un
+    solo tempo (il primo giorno della stagione)."""
+    ds = ds.isel(time=slice(1, None))     # via novembre: appartiene alla SON dell'anno prima
+    if next_ds is not None:
+        nov = next_ds.isel(time=[0])
+        expected = (pd.Timestamp(ds["time"].values[-1]) + pd.DateOffset(months=1)).to_period("M")
+        found = pd.Timestamp(nov["time"].values[0]).to_period("M")
+        if found != expected:
+            raise ValueError(f"{next_name}: il primo mese e' {found}, atteso {expected} "
+                             f"(il novembre che completa la SON di {name})")
+        ds = xr.concat([ds, nov], "time", join="exact")   # errore se le griglie dei due file differiscono
     means = ds.resample(time="QS-DEC").mean("time", keep_attrs=True)
     counts = ds["time"].resample(time="QS-DEC").count()
     out = {}
     for t, n in zip(means["time"].values, counts.values):
         season = SEASON_OF_START_MONTH[pd.Timestamp(t).month]
+        if season == "SON" and next_ds is None:
+            continue                       # solo settembre-ottobre: niente SON
         if n != MONTHS_PER_SEASON[season]:
-            raise ValueError(f"{Path(path).name}: {season} con {n} mesi invece di {MONTHS_PER_SEASON[season]}")
+            raise ValueError(f"{name}: {season} con {n} mesi invece di {MONTHS_PER_SEASON[season]}")
         out[season] = means.sel(time=[t])
-    return out, shifted
+    return out
+
+
+def _retire(path):
+    """Sposta in OBSOLETE_DIR (sottocartella accanto) un file che con le regole
+    attuali non va piu' prodotto, es. la SON di due mesi del lead 4, cosi' chi
+    legge i file con un glob non lo trova. Ritorna 1 se l'ha spostato."""
+    path = Path(path)
+    if not path.exists():
+        return 0
+    dest = path.parent / OBSOLETE_DIR
+    dest.mkdir(exist_ok=True)
+    path.replace(dest / path.name)
+    return 1
 
 
 def existing_realms(exp, var):
@@ -178,60 +225,80 @@ def check_inputs(exp, var, start_years, members, suffix=""):
 def run_member(args):
     """Tutti i passaggi che dipendono da un solo membro: medie stagionali per
     inizializzazione e anno, serie per lead singolo, medie sui lead year e
-    serie per membro. Ritorna una stringa di esito (processi spawn)."""
+    serie per membro. args = (exp, var, realm, member, start_years[, suffix[,
+    seasons]]): seasons = stagioni da rifare (di base tutte). Ritorna una
+    stringa di esito (processi spawn)."""
     exp, var, realm, member, start_years, *rest = args
     suffix = rest[0] if rest else ""
+    seasons = list(rest[1]) if len(rest) > 1 else list(SEASONS)
     _, run, out = paths(exp, var)
     run.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     s = stem(exp, var, realm)
     try:
-        per_year, missing, excluded, n_files, n_shift = {}, [], [], 0, 0
-        for i in start_years:
-            if is_excluded(exp, i, member, var):
-                excluded.append(f"s{i}")
-                continue
+        per_year, missing, n_files, n_shift, n_retired = {}, [], 0, 0, 0
+        starts = [i for i in start_years if not is_excluded(exp, i, member, var)]
+        excluded = [f"s{i}" for i in start_years if i not in starts]
+        for i in starts:
+            months, names = {}, {}            # lead year k -> i suoi 12 mesi e il nome del file
             for k in range(N_LEADS):
-                a = i + k
-                f = monthly_file(exp, var, i, member, a, suffix)
+                f = monthly_file(exp, var, i, member, i + k, suffix)
                 if f is None:
-                    missing.append(f"s{i}/{a}")
+                    missing.append(f"s{i}/{i + k}")
                     continue
-                means, shifted = seasonal_means(f, var)
+                months[k], shifted = load_months(f, var)
+                names[k] = f.name
                 n_files += 1
                 n_shift += shifted
-                for season, ds in means.items():
-                    ds.to_netcdf(run / f"{s}_s{i}-{member}_gr_{a}11-{a + 1}10_1x1_{season}_rad.nc")
-                    per_year[(i, k, season)] = ds
-
-        for season in SEASONS:
             for k in range(N_LEADS):
-                parts = [per_year[(i, k, season)] for i in start_years if (i, k, season) in per_year]
+                a = i + k
+                if k in months:               # il novembre della SON sta nel lead year dopo
+                    means = seasonal_means(months[k], months.get(k + 1), names[k], names.get(k + 1, ""))
+                    for season, ds in means.items():
+                        if season in seasons:
+                            ds.to_netcdf(run / f"{s}_s{i}-{member}_gr_{a}11-{a + 1}10_1x1_{season}_rad.nc")
+                            per_year[(i, k, season)] = ds
+                for season in seasons:        # es. SON del lead 4: il file di prima non vale piu'
+                    if (i, k, season) not in per_year:
+                        n_retired += _retire(run / f"{s}_s{i}-{member}_gr_{a}11-{a + 1}10_1x1_{season}_rad.nc")
+
+        for season in seasons:
+            for k in range(N_LEADS):
+                parts = [per_year[(i, k, season)] for i in starts if (i, k, season) in per_year]
+                target = run / f"{s}_{member}_gr_1x1_lead{k}_rad_{season}.nc"
                 if parts:
-                    xr.concat(parts, "time").to_netcdf(run / f"{s}_{member}_gr_1x1_lead{k}_rad_{season}.nc")
+                    xr.concat(parts, "time").to_netcdf(target)
+                else:
+                    n_retired += _retire(target)
 
             for y1 in range(N_LEADS):
                 for y2 in range(y1 + 1, N_LEADS):
                     series = []
-                    for i in start_years:
+                    for i in starts:
                         parts = [per_year.get((i, k, season)) for k in range(y1, y2 + 1)]
+                        target = run / f"{s}_s{i}-{member}_lead_{y1}-{y2}_1x1_m{season}_rad.nc"
                         if any(p is None for p in parts):
+                            n_retired += _retire(target)
                             continue          # solo inizializzazioni con tutti gli anni y1..y2
                         cat = xr.concat(parts, "time")
                         mean = (cat.mean("time", keep_attrs=True).expand_dims("time")
                                 .assign_coords(time=[cat["time"].mean().values]))
-                        mean.to_netcdf(run / f"{s}_s{i}-{member}_lead_{y1}-{y2}_1x1_m{season}_rad.nc")
+                        mean.to_netcdf(target)
                         series.append(mean)
+                    target = out / f"{s}_{member}_lead_{y1}-{y2}_1x1_m{season}_rad.nc"
                     if series:
-                        xr.concat(series, "time").to_netcdf(
-                            out / f"{s}_{member}_lead_{y1}-{y2}_1x1_m{season}_rad.nc", encoding=TIME_ENCODING)
+                        xr.concat(series, "time").to_netcdf(target, encoding=TIME_ENCODING)
+                    else:
+                        n_retired += _retire(target)
 
-        msg = f"{member} ok: {n_files} file mensili, "
+        msg = f"{member} ok ({' '.join(seasons)}): {n_files} file mensili, "
         msg += f"date di {n_shift} riportate indietro di un mese" if n_shift else "date gia' giuste"
         if missing:
             msg += f"; mancano {len(missing)} anni ({', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''})"
         if excluded:
             msg += f"; escluse da config.EXCLUDED: {', '.join(excluded)}"
+        if n_retired:
+            msg += f"; {n_retired} file di prima spostati in {OBSOLETE_DIR}/"
         return msg
     except Exception as e:
         return f"{member} ERRORE: {type(e).__name__}: {e}"
@@ -244,11 +311,12 @@ def run_ensemble(args):
     _, _, out = paths(exp, var)
     s = stem(exp, var, realm)
     try:
-        done = []
+        done, n_retired = [], 0
         for y1 in range(N_LEADS):
             for y2 in range(y1 + 1, N_LEADS):
                 files = sorted(out.glob(f"{s}_r*_lead_{y1}-{y2}_1x1_m{season}_rad.nc"))
-                if not files:
+                if not files:     # es. SON fino al lead 4: l'ensemble di prima non vale piu'
+                    n_retired += _retire(out / f"{s}_lead_{y1}-{y2}_1x1_ensemble_m{season}_rad.nc")
                     continue
                 parts = []
                 for f in files:
@@ -256,6 +324,9 @@ def run_ensemble(args):
                         parts.append(ds.load())
                 xr.concat(parts, "member").to_netcdf(out / f"{s}_lead_{y1}-{y2}_1x1_ensemble_m{season}_rad.nc")
                 done.append(f"{y1}-{y2}({len(files)})")
-        return f"{season} ok: {' '.join(done) if done else 'nessun file per membro'}"
+        msg = f"{season} ok: {' '.join(done) if done else 'nessun file per membro'}"
+        if n_retired:
+            msg += f"; {n_retired} ensemble di prima spostati in {OBSOLETE_DIR}/"
+        return msg
     except Exception as e:
         return f"{season} ERRORE: {type(e).__name__}: {e}"
