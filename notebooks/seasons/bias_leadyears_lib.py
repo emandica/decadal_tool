@@ -9,9 +9,16 @@ riusati si e' rivelato fragile, per entrambi i percorsi: il pool crashava dopo
 alcuni task senza una causa Python catturabile, probabile netCDF4/HDF5 su NFS
 con processi forkati). I processi spawn non vedono le funzioni definite nel
 notebook: devono stare in un modulo importabile come questo.
+
+La SON del modello e' settembre-novembre, con il novembre preso dal lead year
+dopo (preprocessing/season_aggregation_lib): il lead 4 non ha SON, quindi non
+ci sono ne' la SON del lead 4 ne' le combinazioni SON fino al 4 (has_data).
+I bias SON di quei casi rimasti da prima (SON di due mesi) si spostano con
+retire_son_lead4.
 """
 import os
 import sys
+from pathlib import Path
 
 # rende config.py (in notebooks/) importabile anche da questa sottocartella
 _cfg = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +40,33 @@ import xarray as xr
 
 from config import POST_DATA, WORK_DIR
 import albedo_functions as af
+
+OBSOLETE_DIR = "obsoleti_SON_2mesi"   # come in preprocessing/season_aggregation_lib
+
+
+def has_data(season, last_lead):
+    """False per la SON del lead 4 e per le combinazioni SON che arrivano al
+    lead 4 (last_lead = lead singolo o y2 della combinazione): il novembre
+    della SON sta nel lead year dopo, che per il lead 4 non c'e'."""
+    return not (season == "SON" and int(last_lead) == 4)
+
+
+def retire_son_lead4(var, exps, save_path):
+    """Sposta in <save_path>/OBSOLETE_DIR i bias SON del lead 4 e delle
+    combinazioni fino al 4 rimasti da prima (SON di due mesi), cosi' le figure
+    non li leggono. Ritorna quanti file ha spostato."""
+    base = Path(save_path)
+    tags = ["lead_4"] + [f"leadyears_{y1}-4" for y1 in range(4)]
+    n = 0
+    for exp in exps:
+        for tag in tags:
+            for suff in ("", "_land", "_ocean"):
+                f = base / f"{exp}_{var}_{tag}_1x1_global_average_all_members{suff}_SON_1999.nc"
+                if f.exists():
+                    (base / OBSOLETE_DIR).mkdir(exist_ok=True)
+                    f.replace(base / OBSOLETE_DIR / f.name)
+                    n += 1
+    return n
 
 
 def global_average(dset):
@@ -127,12 +161,19 @@ def _bias_single_lead(var, era_var, exp_ctrl, exp_sens, lead, season, save_path)
     dset_sens["time"] = pd.to_datetime(dset_sens["time"].values).to_period("M").to_timestamp()
 
     era = xr.open_dataset(f"{WORK_DIR}/ERA5_{era_var}_1x1_{season}.nc", chunks="auto").load()
-    era = era.sel(time=slice(dset_ctrl.time[0], dset_ctrl.time[-1]))
+    era["time"] = pd.to_datetime(era["time"].values).to_period("M").to_timestamp()
 
     start_date = "1999-09-01"
     dset_ctrl = dset_ctrl.sel(time=slice(start_date, None))
     dset_sens = dset_sens.sel(time=slice(start_date, None))
     era = era.sel(time=slice(start_date, None))
+    # Stesse stagioni per modello e osservazione, come per le combinazioni e
+    # nella versione annuale (877eb31): il bias e' media(modello) - media(ERA5)
+    # fatte separatamente. Modello ed ERA5 sono datati all'inizio della stagione.
+    common = np.intersect1d(np.intersect1d(dset_ctrl["time"].values, dset_sens["time"].values), era["time"].values)
+    if common.size == 0:
+        raise ValueError(f"{season} lead{lead}: nessuna stagione in comune tra CTRL, SENS ed ERA5")
+    dset_ctrl, dset_sens, era = (x.sel(time=common) for x in (dset_ctrl, dset_sens, era))
 
     return _compute_and_save(var, era_var, exp_ctrl, exp_sens, dset_ctrl, dset_sens, era,
                              f"lead_{lead}", season, save_path)
