@@ -1,4 +1,5 @@
-"""Plotting delle varianti stagionali della vegetazione (seasons/01-Figx1_cv_std_seasons).
+"""Plotting delle varianti stagionali della vegetazione (seasons/01-Figx1_cv_std_seasons,
+seasons/02-Figx2_lai_trend_seasons).
 
 Come in bias_seasons_lib, la funzione sta qui (e non nel notebook) perche' il
 plotting gira in processi 'spawn' freschi (multiprocessing.Pool con
@@ -46,6 +47,9 @@ plt.rcParams.update({
 CV_STD_LEVELS = [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09]
 # stessi livelli della differenza della cover in Fig. 1
 CV_STD_DELTA_LEVELS = [-0.06, -0.05, -0.04, -0.03, -0.02, -0.01, 0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06]
+# trend del LAI (per decennio): stessi livelli di Fig. 2 (vegetation/02-Fig2_lai_trend)
+LAI_TREND_LEVELS = [-0.5, -0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4, 0.5]
+LAI_TREND_DELTA_LEVELS = [-0.6, -0.5, -0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
 
 
 def _load(save_path, fname, v):
@@ -92,3 +96,42 @@ def plot_cv_std_season(exp_ctrl, exp_sens, var, season, save_path):
 def _plot_cv_std(args):
     """Adattatore per Pool.imap_unordered (che passa un solo argomento: una tupla)."""
     return plot_cv_std_season(*args)
+
+
+def plot_lai_trend_season(exp_ctrl, exp_sens, var, season, save_path):
+    """Trend stagionale del LAI (dal 1999, per decennio: pendenza per anno x 10):
+    a) CTRL, b) SENS con il p della pendenza, c) SENS - CTRL con il p del test
+    sulla differenza delle pendenze, e composito fig2_{var}_trend_{season}_1999.png."""
+    try:
+        ctrl = af.land_seas_mask(_load(save_path, f"{exp_ctrl}_{var}_trend_{season}_1999.nc", "slope"))
+        sens = af.land_seas_mask(_load(save_path, f"{exp_sens}_{var}_trend_{season}_1999.nc", "slope"))
+        p_ctrl = _load(save_path, f"{exp_ctrl}_{var}_trend_p_{season}_1999.nc", "p")
+        p_sens = _load(save_path, f"{exp_sens}_{var}_trend_p_{season}_1999.nc", "p")
+        p_delta = _load(save_path, f"delta_{var}_trend_p_{season}_1999.nc", "p_delta")
+
+        files = [f"{FIG_DIR}/{exp_ctrl}_{var}_slope_{season}_1999.png",
+                 f"{FIG_DIR}/{exp_sens}_{var}_slope_{season}_1999.png",
+                 f"{FIG_DIR}/delta_{var}_slope_{season}_1999.png"]
+
+        af.map_plot(af.fix_longitude(ctrl * 10), af.fix_longitude(p_ctrl), levels=LAI_TREND_LEVELS,
+                    title="a) DCPP-CTRL", cmap="BrBG", type="pvalue", antartica=False)
+        _save(files[0])
+        af.map_plot(af.fix_longitude(sens * 10), af.fix_longitude(p_sens), levels=LAI_TREND_LEVELS,
+                    title="b) DCPP-SENS", cmap="BrBG", type="pvalue", antartica=False)
+        _save(files[1])
+        af.map_plot(af.fix_longitude(sens * 10 - ctrl * 10), af.fix_longitude(p_delta),
+                    levels=LAI_TREND_DELTA_LEVELS, title="c) DCPP-SENS minus DCPP-CTRL",
+                    cmap="BrBG", type="pvalue", antartica=False)
+        _save(files[2])
+
+        af.triple_figure(*[mpimg.imread(f) for f in files], f"{FIG_DIR}/fig2_{var}_trend_{season}_1999.png")
+        plt.close("all")
+        return f"{var} {season} ok"
+    except Exception as e:
+        logging.exception(f"Error {var} {season}: {e}")
+        return f"{var} {season} ERRORE: {e}"
+
+
+def _plot_lai_trend(args):
+    """Adattatore per Pool.imap_unordered (che passa un solo argomento: una tupla)."""
+    return plot_lai_trend_season(*args)
