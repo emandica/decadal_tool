@@ -29,6 +29,10 @@ CTRL e SENS hanno un ACC positivo quasi ovunque, che non e' skill della
 superficie. I file di ACC restano completi.
 Uscite in OUTPUT_PATH (fig_dir('skill/mappe_acc') = FIG_DIR/skill/mappe_acc): pannelli {exp}_{var}_acc_{stag}_{lead}_1999.png
 e composito fig_acc_{var}_{stag}_{lead}_1999.png ('annual' al posto della stagione).
+
+ACC senza trend (calcolato con DETREND nei notebook di calcolo): file con
+'_detr' dopo 'ACC' e 'bootstrap' (seasonal_acc_lib.output_files), figure con
+'_detr' dopo 'acc' (fig_acc_detr_{var}_{stag}_{lead}_1999.png).
 """
 import os
 import sys
@@ -66,9 +70,10 @@ SEASONAL_TAG = {"tas": ("tas", "_1999_oce"), "alb": ("albedo", ""), "snd": ("snd
 LAND_ONLY = {"alb"}
 
 
-def case_files(obs_path, exp_ctrl, exp_sens, var, lead, season=None):
+def case_files(obs_path, exp_ctrl, exp_sens, var, lead, season=None, detrend=False):
     """File di un caso: dict con r/p di CTRL e SENS e il bootstrap della
-    differenza. season=None -> annuale (yearly_ACC_calculation)."""
+    differenza. season=None -> annuale (yearly_ACC_calculation); detrend=True
+    -> ACC senza trend ('_detr' dopo 'ACC' e 'bootstrap')."""
     if season is None:
         if var != "tas":
             raise ValueError("l'ACC annuale esiste solo per tas (yearly_ACC_calculation)")
@@ -76,29 +81,33 @@ def case_files(obs_path, exp_ctrl, exp_sens, var, lead, season=None):
     else:
         name, suff = SEASONAL_TAG[var]
         tail = f"{lead}_{season}{suff}"
+    d = "_detr" if detrend else ""
     p = Path(obs_path)
-    return {"r_ctrl": p / f"{exp_ctrl}_{name}_ACC_r_{tail}.nc",
-            "p_ctrl": p / f"{exp_ctrl}_{name}_ACC_p_{tail}.nc",
-            "r_sens": p / f"{exp_sens}_{name}_ACC_r_{tail}.nc",
-            "p_sens": p / f"{exp_sens}_{name}_ACC_p_{tail}.nc",
-            "boot": p / f"{exp_sens}-{exp_ctrl}_{name}_bootstrap_{tail}.nc"}
+    return {"r_ctrl": p / f"{exp_ctrl}_{name}_ACC{d}_r_{tail}.nc",
+            "p_ctrl": p / f"{exp_ctrl}_{name}_ACC{d}_p_{tail}.nc",
+            "r_sens": p / f"{exp_sens}_{name}_ACC{d}_r_{tail}.nc",
+            "p_sens": p / f"{exp_sens}_{name}_ACC{d}_p_{tail}.nc",
+            "boot": p / f"{exp_sens}-{exp_ctrl}_{name}_bootstrap{d}_{tail}.nc"}
 
 
 def find_cases(obs_path, exp_ctrl, exp_sens, variables=("tas", "alb", "snd"), seasons=SEASONS, leads=LEADS,
-               annual=True):
-    """Casi per cui esistono tutti e cinque i file. Stampa ogni caso con la
-    data del file piu' recente, per riconoscere quelli rimasti da calcoli
-    vecchi. Ritorna una lista di (var, stagione o None, lead)."""
+               annual=True, detrends=(False, True)):
+    """Casi per cui esistono tutti e cinque i file, con il trend (False) e/o
+    senza trend (True) secondo detrends. Stampa ogni caso con la data del
+    file piu' recente, per riconoscere quelli rimasti da calcoli vecchi.
+    Ritorna una lista di (var, stagione o None, lead, detrend)."""
     cases = []
     todo = [(v, s, l) for v in variables for s in seasons for l in leads]
     if annual:
         todo += [("tas", None, l) for l in leads]
-    for var, season, lead in todo:
-        files = case_files(obs_path, exp_ctrl, exp_sens, var, lead, season)
-        if all(f.exists() for f in files.values()):
-            newest = max(f.stat().st_mtime for f in files.values())
-            cases.append((var, season, lead))
-            print(f"  {var:4s} {season or 'annual':6s} {lead}: file del {dt.datetime.fromtimestamp(newest):%Y-%m-%d %H:%M}")
+    for detrend in detrends:
+        for var, season, lead in todo:
+            files = case_files(obs_path, exp_ctrl, exp_sens, var, lead, season, detrend)
+            if all(f.exists() for f in files.values()):
+                newest = max(f.stat().st_mtime for f in files.values())
+                cases.append((var, season, lead, detrend))
+                print(f"  {var:4s} {season or 'annual':6s} {lead} {'senza trend' if detrend else 'con il trend'}: "
+                      f"file del {dt.datetime.fromtimestamp(newest):%Y-%m-%d %H:%M}")
     if not cases:
         print("  nessun caso con tutti i file: eseguire prima seasonal_ACC_calculation / yearly_ACC_calculation")
     return cases
@@ -111,21 +120,25 @@ def _load(path, var):
 
 def plot_case(args):
     """Tre pannelli e composito per un caso. args: (obs_path, out_path,
-    exp_ctrl, exp_sens, var, season, lead[, sign]). Ritorna una stringa di
-    esito (processi spawn)."""
+    exp_ctrl, exp_sens, var, season, lead[, sign[, detrend]]); detrend=True
+    disegna l'ACC senza trend (figure con '_detr' dopo 'acc'). Ritorna una
+    stringa di esito (processi spawn)."""
     obs_path, out_path, exp_ctrl, exp_sens, var, season, lead, *rest = args
     sign = rest[0] if rest else 0.95
+    detrend = bool(rest[1]) if len(rest) > 1 else False
+    d = "_detr" if detrend else ""
     stag = season or "annual"
+    what = f"{var} {stag} {lead}{' senza trend' if detrend else ''}"
     try:
-        f = case_files(obs_path, exp_ctrl, exp_sens, var, lead, season)
+        f = case_files(obs_path, exp_ctrl, exp_sens, var, lead, season, detrend)
         r_c, p_c = _load(f["r_ctrl"], var), _load(f["p_ctrl"], var)
         r_s, p_s = _load(f["r_sens"], var), _load(f["p_sens"], var)
         boot = _load(f["boot"], var)
         out = Path(out_path)
         out.mkdir(parents=True, exist_ok=True)
-        pngs = [out / f"{exp_ctrl}_{var}_acc_{stag}_{lead}_1999.png",
-                out / f"{exp_sens}_{var}_acc_{stag}_{lead}_1999.png",
-                out / f"{exp_sens}-{exp_ctrl}_{var}_acc_{stag}_{lead}_1999.png"]
+        pngs = [out / f"{exp_ctrl}_{var}_acc{d}_{stag}_{lead}_1999.png",
+                out / f"{exp_sens}_{var}_acc{d}_{stag}_{lead}_1999.png",
+                out / f"{exp_sens}-{exp_ctrl}_{var}_acc{d}_{stag}_{lead}_1999.png"]
         # stessa area nei tre pannelli: CTRL e SENS solo dove ci sono tutti e due,
         # cioe' dove c'e' anche la differenza (per l'albedo la soglia di variabilita'
         # toglie a SENS molti punti tropicali che a CTRL restano)
@@ -141,8 +154,8 @@ def plot_case(args):
             af.map_plot(field, sig, levels=LEVELS, title=title, type=kind, sign=sign, cmap=CMAP, antartica=False)
             plt.savefig(png, dpi=600, bbox_inches="tight")
             plt.close("all")
-        af.triple_figure(*[mpimg.imread(p) for p in pngs], out / f"fig_acc_{var}_{stag}_{lead}_1999.png")
+        af.triple_figure(*[mpimg.imread(p) for p in pngs], out / f"fig_acc{d}_{var}_{stag}_{lead}_1999.png")
         plt.close("all")
-        return f"{var} {stag} {lead} ok"
+        return f"{what} ok"
     except Exception as e:
-        return f"{var} {stag} {lead} ERRORE: {type(e).__name__}: {e}"
+        return f"{what} ERRORE: {type(e).__name__}: {e}"

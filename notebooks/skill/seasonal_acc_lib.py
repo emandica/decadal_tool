@@ -19,6 +19,13 @@ I file r e p contengono la variabile var (tas, alb, snd); il file bootstrap i
 quantili della nulla della differenza (8, da 0.005 a 0.995), nello stesso
 formato con entrambi i metodi di bootstrap.
 
+Senza trend (detrends con True, parametro DETREND del notebook): alle anomalie
+di CTRL, SENS e osservazione si toglie la retta nel tempo (af.detrend_dim)
+prima di ACC, p-value e bootstrap, come l'ACC di media d'area
+(skill/05-global_acc). Stessi nomi con '_detr' dopo 'ACC' e 'bootstrap', es.
+{exp}_tas_ACC_detr_r_{lead}_{stag}_1999_oce.nc,
+{sens}-{ctrl}_tas_bootstrap_detr_{lead}_{stag}_1999_oce.nc.
+
 Periodo: dalla settima data del modello (inizializzazione 1999: le
 inizializzazioni partono dal 1993) all'ultima, sugli anni comuni a CTRL, SENS e
 osservazione. Le date del modello sono portate sulla convenzione dei file
@@ -66,16 +73,18 @@ OUT_TAG = {"tas": ("tas", "_1999_oce"), "alb": ("albedo", ""), "snd": ("snd", ""
 ALB_STD_MIN = 0.001
 
 
-def output_files(obs_path, exp_ctrl, exp_sens, var, lead, season):
-    """I cinque file di uscita di un caso (gli stessi che cerca acc_plot_lib)."""
+def output_files(obs_path, exp_ctrl, exp_sens, var, lead, season, detrend=False):
+    """I cinque file di uscita di un caso (gli stessi che cerca acc_plot_lib);
+    detrend=True: quelli dell'ACC senza trend ('_detr' dopo 'ACC' e 'bootstrap')."""
     name, suff = OUT_TAG[var]
     tail = f"{lead}_{season}{suff}"
+    d = "_detr" if detrend else ""
     p = Path(obs_path)
-    return {"r_ctrl": p / f"{exp_ctrl}_{name}_ACC_r_{tail}.nc",
-            "p_ctrl": p / f"{exp_ctrl}_{name}_ACC_p_{tail}.nc",
-            "r_sens": p / f"{exp_sens}_{name}_ACC_r_{tail}.nc",
-            "p_sens": p / f"{exp_sens}_{name}_ACC_p_{tail}.nc",
-            "boot": p / f"{exp_sens}-{exp_ctrl}_{name}_bootstrap_{tail}.nc"}
+    return {"r_ctrl": p / f"{exp_ctrl}_{name}_ACC{d}_r_{tail}.nc",
+            "p_ctrl": p / f"{exp_ctrl}_{name}_ACC{d}_p_{tail}.nc",
+            "r_sens": p / f"{exp_sens}_{name}_ACC{d}_r_{tail}.nc",
+            "p_sens": p / f"{exp_sens}_{name}_ACC{d}_p_{tail}.nc",
+            "boot": p / f"{exp_sens}-{exp_ctrl}_{name}_bootstrap{d}_{tail}.nc"}
 
 
 def _fix_lon(da):
@@ -138,13 +147,16 @@ def _load_obs(obs_path, var, season, n_years):
 
 def compute_case(args):
     """ACC di CTRL e SENS e bootstrap della differenza per un caso; salva i
-    cinque file. args: (exp_ctrl, exp_sens, var, season, lead[, bootstrap
-    [, data_path, obs_path]]), bootstrap 'block' (default) o 'pooled'.
+    cinque file per ogni versione. args: (exp_ctrl, exp_sens, var, season,
+    lead[, bootstrap[, detrends[, data_path, obs_path]]]): bootstrap 'block'
+    (default) o 'pooled'; detrends le versioni da calcolare, False = con il
+    trend, True = senza trend lineare (default (False,)).
     Ritorna una stringa di esito (processi spawn)."""
     exp_ctrl, exp_sens, var, season, lead, *rest = args
     bootstrap = rest[0] if len(rest) > 0 else "block"
-    data_path = rest[1] if len(rest) > 1 else POST_DATA
-    obs_path = rest[2] if len(rest) > 2 else WORK_DIR
+    detrends = tuple(rest[1]) if len(rest) > 1 else (False,)
+    data_path = rest[2] if len(rest) > 2 else POST_DATA
+    obs_path = rest[3] if len(rest) > 3 else WORK_DIR
     try:
         if var not in OUT_TAG:
             raise ValueError(f"variabile non prevista: {var} (solo {', '.join(OUT_TAG)})")
@@ -169,24 +181,31 @@ def compute_case(args):
             obs, ctrl, sens = (xr.where(d < 0, np.nan, d) for d in (obs, ctrl, sens))
             obs, ctrl, sens = (d.where(d.std("time") >= ALB_STD_MIN) for d in (obs, ctrl, sens))
 
+        if bootstrap not in ("block", "pooled"):
+            raise ValueError(f"bootstrap non previsto: {bootstrap} ('block' o 'pooled')")
         ctrl_anom = ctrl - ctrl.mean("time")
         sens_anom = sens - sens.mean("time")
         obs_anom = obs - obs.mean("time")
 
-        r_c, p_c = af.alb_corr(obs_anom, ctrl_anom)
-        r_s, p_s = af.alb_corr(obs_anom, sens_anom)
-        if bootstrap == "block":
-            boot = af.block_bootstrap_quantile_correlation(sens_anom, ctrl_anom, obs_anom)
-        elif bootstrap == "pooled":
-            boot = af.bootstrap_quantile_correlation(sens_anom, ctrl_anom, obs_anom.transpose("lat", "lon", "time"))
-        else:
-            raise ValueError(f"bootstrap non previsto: {bootstrap} ('block' o 'pooled')")
+        for detrend in detrends:
+            if detrend:
+                # senza la retta nel tempo (punto per punto, membro per membro)
+                c_an, s_an, o_an = (af.detrend_dim(d) for d in (ctrl_anom, sens_anom, obs_anom))
+            else:
+                c_an, s_an, o_an = ctrl_anom, sens_anom, obs_anom
+            r_c, p_c = af.alb_corr(o_an, c_an)
+            r_s, p_s = af.alb_corr(o_an, s_an)
+            if bootstrap == "block":
+                boot = af.block_bootstrap_quantile_correlation(s_an, c_an, o_an)
+            else:
+                boot = af.bootstrap_quantile_correlation(s_an, c_an, o_an.transpose("lat", "lon", "time"))
 
-        files = output_files(obs_path, exp_ctrl, exp_sens, var, lead, season)
-        for key, da in (("r_ctrl", r_c), ("p_ctrl", p_c), ("r_sens", r_s), ("p_sens", p_s), ("boot", boot)):
-            da.to_dataset(name=var).to_netcdf(files[key])
+            files = output_files(obs_path, exp_ctrl, exp_sens, var, lead, season, detrend)
+            for key, da in (("r_ctrl", r_c), ("p_ctrl", p_c), ("r_sens", r_s), ("p_sens", p_s), ("boot", boot)):
+                da.to_dataset(name=var).to_netcdf(files[key])
         years = common.astype("datetime64[Y]").astype(int) + 1970
         note = f"; {', '.join(shifted)} interpolato dal mezzo grado ai gradi interi di lon" if shifted else ""
-        return f"{var} {season} {lead} ok ({common.size} anni, {years[0]}-{years[-1]}{note})"
+        versions = " e ".join("senza trend" if d else "con il trend" for d in detrends)
+        return f"{var} {season} {lead} ok ({common.size} anni, {years[0]}-{years[-1]}; {versions}{note})"
     except Exception as e:
         return f"{var} {season} {lead} ERRORE: {type(e).__name__}: {e}"
