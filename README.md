@@ -96,7 +96,7 @@ della differenza nulla. Su dati sintetici senza vera differenza è
 leggermente conservativo (circa 1–2,5% di falsi positivi a p < 0.05).
 
 Ogni notebook di calcolo interessato (`skill/yearly_ACC_calculation`,
-`skill/seasonal_ACC_calculation`, `skill/05-global_acc`, `bias/04-BIAS`, `seasons/04-BIAS_seasons`)
+`skill/seasonal_ACC_calculation`, `skill/05-global_acc`, `seasons/05-global_acc_seasons`, `bias/04-BIAS`, `seasons/04-BIAS_seasons`)
 ha nella cella dei parametri:
 
 ```python
@@ -144,8 +144,8 @@ variabili vengono ancora dall'originale fuori dal repository) alla stagione cent
 con finestre pari, a quella subito a destra del centro: ~6 mesi dopo il
 modello. `af.season_window_time` porta le date del modello sulla convenzione di
 ERA5 e va usata prima di abbinare modello e osservazione (lo fanno
-`seasonal_ACC_calculation`, `05-Serie_temporale_anomalie`, `seasons/03-` e
-`04-`, `cover_regression/seasons/`). Le medie su più anni di modello e
+`seasonal_ACC_calculation`, `05-Serie_temporale_anomalie`, `seasons/03-`,
+`04-` e `05-`, `cover_regression/seasons/`). Le medie su più anni di modello e
 osservazione si fanno sugli stessi anni.
 
 ### File esclusi
