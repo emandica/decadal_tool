@@ -27,7 +27,7 @@ dei tropici e dei deserti (deviazione standard 0.0001-0.0007, contro
 L'albedo e' disegnato solo su terra (LAND_ONLY, af.land_seas_mask): sul mare
 CTRL e SENS hanno un ACC positivo quasi ovunque, che non e' skill della
 superficie. I file di ACC restano completi.
-Uscite in OUTPUT_PATH (FIG_DIR_2025): pannelli {exp}_{var}_acc_{stag}_{lead}_1999.png
+Uscite in OUTPUT_PATH (fig_dir('skill/mappe_acc') = FIG_DIR/skill/mappe_acc): pannelli {exp}_{var}_acc_{stag}_{lead}_1999.png
 e composito fig_acc_{var}_{stag}_{lead}_1999.png ('annual' al posto della stagione).
 """
 import os

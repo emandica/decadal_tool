@@ -30,7 +30,7 @@ matplotlib.use("Agg")          # backend headless: niente ritenzione di figure
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
 
-from config import FIG_DIR
+from config import fig_dir
 import albedo_functions as af
 
 DPI = 600                      # come Fig. 1 (vegetation/01-Fig1_cv_std)
@@ -71,9 +71,10 @@ def plot_cv_std_season(exp_ctrl, exp_sens, var, season, save_path):
         sens = _load(save_path, f"{exp_sens}_{var}_{season}_std_1999.nc", "std")
         p_value = _load(save_path, f"delta_{var}_{season}_std_p_1999.nc", "p")
 
-        files = [f"{FIG_DIR}/{exp_ctrl}_{var}_{season}_std_1999.png",
-                 f"{FIG_DIR}/{exp_sens}_{var}_{season}_std_1999.png",
-                 f"{FIG_DIR}/delta_{var}_{season}_std_1999.png"]
+        out = fig_dir("vegetazione/std_stagionale")
+        files = [f"{out}/{exp_ctrl}_{var}_{season}_std_1999.png",
+                 f"{out}/{exp_sens}_{var}_{season}_std_1999.png",
+                 f"{out}/delta_{var}_{season}_std_1999.png"]
 
         af.map_plot(af.fix_longitude(ctrl), [], levels=CV_STD_LEVELS, title="a) DCPP-CTRL",
                     cmap="Greens", antartica=False)
@@ -85,7 +86,7 @@ def plot_cv_std_season(exp_ctrl, exp_sens, var, season, save_path):
                     title="c) DCPP-SENS minus DCPP-CTRL", cmap="BrBG", antartica=False)
         _save(files[2])
 
-        af.triple_figure(*[mpimg.imread(f) for f in files], f"{FIG_DIR}/fig1_{var}_{season}_1999.png")
+        af.triple_figure(*[mpimg.imread(f) for f in files], f"{out}/fig1_{var}_{season}_1999.png")
         plt.close("all")
         return f"{var} {season} ok"
     except Exception as e:
@@ -109,9 +110,10 @@ def plot_lai_trend_season(exp_ctrl, exp_sens, var, season, save_path):
         p_sens = _load(save_path, f"{exp_sens}_{var}_trend_p_{season}_1999.nc", "p")
         p_delta = _load(save_path, f"delta_{var}_trend_p_{season}_1999.nc", "p_delta")
 
-        files = [f"{FIG_DIR}/{exp_ctrl}_{var}_slope_{season}_1999.png",
-                 f"{FIG_DIR}/{exp_sens}_{var}_slope_{season}_1999.png",
-                 f"{FIG_DIR}/delta_{var}_slope_{season}_1999.png"]
+        out = fig_dir("vegetazione/trend_stagionale")
+        files = [f"{out}/{exp_ctrl}_{var}_slope_{season}_1999.png",
+                 f"{out}/{exp_sens}_{var}_slope_{season}_1999.png",
+                 f"{out}/delta_{var}_slope_{season}_1999.png"]
 
         af.map_plot(af.fix_longitude(ctrl * 10), af.fix_longitude(p_ctrl), levels=LAI_TREND_LEVELS,
                     title="a) DCPP-CTRL", cmap="BrBG", type="pvalue", antartica=False)
@@ -124,7 +126,7 @@ def plot_lai_trend_season(exp_ctrl, exp_sens, var, season, save_path):
                     cmap="BrBG", type="pvalue", antartica=False)
         _save(files[2])
 
-        af.triple_figure(*[mpimg.imread(f) for f in files], f"{FIG_DIR}/fig2_{var}_trend_{season}_1999.png")
+        af.triple_figure(*[mpimg.imread(f) for f in files], f"{out}/fig2_{var}_trend_{season}_1999.png")
         plt.close("all")
         return f"{var} {season} ok"
     except Exception as e:

@@ -7,6 +7,7 @@ su un'altra macchina basta esportare la variabile prima di lanciare Jupyter::
     export DECADAL_DATA_ROOT=/percorso/locale/ai/dati
 
 Nei notebook:  from config import POST_DATA, WORK_DIR, FIG_DIR, ...
+Figure:        fig_dir("bias/mappe") = FIG_DIR/bias/mappe (vedi FIG_SUB)
 """
 import os
 from pathlib import Path
@@ -23,8 +24,45 @@ LSM_FILE     = DATA_ROOT / "00-dataset" / "lsm_nemo_ifs_r1x1.nc"            # ma
 
 # --- Dati calcolati e output ---
 WORK_DIR     = DATA_ROOT / "cartella_ordinata"        # .nc intermedi prodotti dai notebook di calcolo
-FIG_DIR      = DATA_ROOT / "figure-decadale"          # PNG dei notebook di plotting
-FIG_DIR_2025 = DATA_ROOT / "02-confess" / "figures_2025"   # output figure (revisione 2025)
+FIG_DIR      = DATA_ROOT / "figure-decadale"          # tutte le figure, in sottocartelle per tema (FIG_SUB)
+
+# Sottocartelle di FIG_DIR, una per figura; i nomi dei file (fig1_..., fig4_...)
+# restano quelli di sempre. Ogni notebook di plotting scrive solo nella sua,
+# con fig_dir("bias/mappe"). Prima le mappe ACC andavano in 02-confess/figures_2025,
+# che non si usa piu'.
+_REGRESSIONI = {"01_adapted": "01-cover_tas_regression_adapted", "02_literal": "02-cover_tas_regression_literal",
+                "03_hybrid": "03-cover_tas_regression_hybrid", "04_cover_albedo": "04-cover_albedo_regression",
+                "05_cover_snow": "05-cover_snow_regression", "06_albedo_snow": "06-albedo_snow_regression",
+                "07_cover_total": "07-cover_total_regression",
+                "01_adapted_seasons": "seasons/01-cover_tas_regression_adapted_seasons",
+                "02_literal_seasons": "seasons/02-cover_tas_regression_literal_seasons"}
+FIG_SUB = {
+    "vegetazione/std":                 "Fig. 1, std di cover e LAI (vegetation/01-Fig1_*)",
+    "vegetazione/std_stagionale":      "std stagionale della cover (seasons/01-Figx1_cv_std_seasons)",
+    "vegetazione/trend":               "Fig. 2, trend di cover e LAI (vegetation/02-Fig2_*)",
+    "vegetazione/trend_stagionale":    "trend stagionale del LAI (seasons/02-Figx2_lai_trend_seasons)",
+    "vegetazione/periodo_intero":      "std 1993-2019 di cover e LAI (altre_figure/)",
+    "bias/bias_globale":               "Fig. 3, bias globale per lead (bias/03-Fig3_global_bias_tas)",
+    "bias/bias_globale_stagionale":    "bias globale stagionale (seasons/03-Figx3_global_bias_tas_seasons)",
+    "bias/mappe":                      "Fig. 4, mappe di bias (bias/04-Fig4_BIAS_plot)",
+    "bias/mappe_stagionali":           "mappe di bias stagionali (seasons/04-Fig4_BIAS_plot_seasons)",
+    "skill/acc_globale":               "Fig. 5, ACC globale per lead (skill/05-Fig5_global_acc)",
+    "skill/acc_globale_stagionale":    "ACC globale stagionale (seasons/05-Figx5_global_acc_seasons)",
+    "skill/mappe_acc":                 "mappe di ACC (skill/ACC_plot)",
+    "skill/serie_anomalie":            "serie temporali delle anomalie (skill/05-Serie_temporale_anomalie)",
+    "meccanismo":                      "meccanismo vegetazione-albedo-temperatura (cover_mechanism/01-Fig_mean_state_delta)",
+    **{f"regressioni/{d}": f"regressioni (cover_regression/{nb})" for d, nb in _REGRESSIONI.items()},
+}
+
+
+def fig_dir(sub):
+    """Cartella FIG_DIR/sub per le figure di un tema (sub: una chiave di FIG_SUB),
+    creata se manca."""
+    if sub not in FIG_SUB:
+        raise ValueError(f"sottocartella delle figure sconosciuta: {sub!r} (vedi config.FIG_SUB)")
+    d = FIG_DIR / sub
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 # --- File da non usare ---
 # (esperimento, inizializzazione, membro) -> variabili da trattare come

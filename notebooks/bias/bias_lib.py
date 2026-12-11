@@ -35,7 +35,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy import stats
 
-from config import POST_DATA, WORK_DIR, FIG_DIR
+from config import POST_DATA, WORK_DIR, fig_dir
 import albedo_functions as af
 
 # Inizio del periodo analizzato, come 03-global_bias_tas e 05-global_acc (che
@@ -195,7 +195,7 @@ def plot_lead_years_bias(args):
     (x dove il bias non e' significativo, t-test) e c) SENS - CTRL (x dove la
     differenza non e' significativa, bootstrap a blocchi: file
     delta_{var}_lead_{lead}_bias_p.nc di process_lead_years), montati in
-    fig4_{var}_bias_{lead}_1999.png. args: (exp_ctrl, exp_sens, var, y1, y2,
+    fig4_{var}_bias_{lead}_1999.png (in FIG_DIR/bias/mappe). args: (exp_ctrl, exp_sens, var, y1, y2,
     save_path[, levels, levels_delta]); senza livelli si calcolano da questa
     combinazione (af.symmetric_levels), ma per confrontare le combinazioni
     conviene passare quelli comuni di common_levels: la vecchia scala fissa
@@ -217,9 +217,10 @@ def plot_lead_years_bias(args):
         levels = rest[0] if len(rest) > 0 and rest[0] is not None else af.symmetric_levels(dset_ctrl[var], dset_sens[var])
         levels_delta = rest[1] if len(rest) > 1 and rest[1] is not None else af.symmetric_levels(delta)
 
-        pngs = [f"{FIG_DIR}/{exp_ctrl}_{var}_lead_{lead}_bias.png",
-                f"{FIG_DIR}/{exp_sens}_{var}_lead_{lead}_bias.png",
-                f"{FIG_DIR}/delta_{var}_lead_{lead}_bias.png"]
+        out = fig_dir("bias/mappe")
+        pngs = [f"{out}/{exp_ctrl}_{var}_lead_{lead}_bias.png",
+                f"{out}/{exp_sens}_{var}_lead_{lead}_bias.png",
+                f"{out}/delta_{var}_lead_{lead}_bias.png"]
         # p di ttest_1samp e del bootstrap = bilaterali -> type="pvalue"
         panels = [(dset_ctrl[var], dset_ctrl_p["p"], levels, "a) DCPP-CTRL"),
                   (dset_sens[var], dset_sens_p["p"], levels, "b) DCPP-SENS"),
@@ -231,7 +232,7 @@ def plot_lead_years_bias(args):
             plt.close("all")
 
         import matplotlib.image as mpimg
-        af.triple_figure(*[mpimg.imread(p) for p in pngs], f"{FIG_DIR}/fig4_{var}_bias_{lead}_1999.png")
+        af.triple_figure(*[mpimg.imread(p) for p in pngs], f"{out}/fig4_{var}_bias_{lead}_1999.png")
         plt.close("all")
         return f"{lead} ok"
     except Exception as e:

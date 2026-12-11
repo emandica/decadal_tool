@@ -46,7 +46,7 @@ matplotlib.use("Agg")          # backend headless: niente ritenzione di figure
 import matplotlib.pyplot as plt
 from scipy import stats
 
-from config import POST_DATA, WORK_DIR, FIG_DIR
+from config import POST_DATA, WORK_DIR, fig_dir
 import albedo_functions as af
 from bias_leadyears_lib import has_data, OBSOLETE_DIR
 
@@ -207,7 +207,7 @@ def plot_bias_season(exp_ctrl, exp_sens, var, y1, y2, season, save_path, levels=
     bias_lib.plot_lead_years_bias (Fig. 4 annuale): a) CTRL e b) SENS (x dove
     il bias non e' significativo, t-test), c) SENS - CTRL (x dove la
     differenza non e' significativa, bootstrap di 04-BIAS_seasons), montati in
-    fig4_{var}_bias_{y1}-{y2}_{stagione}_1999.png. Senza livelli si calcolano
+    fig4_{var}_bias_{y1}-{y2}_{stagione}_1999.png in FIG_DIR/bias/mappe_stagionali. Senza livelli si calcolano
     da questa figura; per confrontare stagioni e combinazioni conviene passare
     quelli di common_levels."""
     lead = f"{y1}-{y2}"
@@ -226,9 +226,10 @@ def plot_bias_season(exp_ctrl, exp_sens, var, y1, y2, season, save_path, levels=
         levels = levels if levels is not None else af.symmetric_levels(bias_ctrl, bias_sens)
         levels_delta = levels_delta if levels_delta is not None else af.symmetric_levels(delta)
 
-        pngs = [f"{FIG_DIR}/{exp_ctrl}_{var}_bias_{season}_{lead}.png",
-                f"{FIG_DIR}/{exp_sens}_{var}_bias_{season}_{lead}.png",
-                f"{FIG_DIR}/delta_{var}_bias_{season}_{lead}.png"]
+        out = fig_dir("bias/mappe_stagionali")
+        pngs = [f"{out}/{exp_ctrl}_{var}_bias_{season}_{lead}.png",
+                f"{out}/{exp_sens}_{var}_bias_{season}_{lead}.png",
+                f"{out}/delta_{var}_bias_{season}_{lead}.png"]
         # p di ttest_1samp e del bootstrap = bilaterali -> type="pvalue"
         panels = [(bias_ctrl, p_ctrl, levels, "a) DCPP-CTRL"),
                   (bias_sens, p_sens, levels, "b) DCPP-SENS"),
@@ -239,7 +240,7 @@ def plot_bias_season(exp_ctrl, exp_sens, var, y1, y2, season, save_path, levels=
             plt.close("all")
 
         import matplotlib.image as mpimg
-        af.triple_figure(*[mpimg.imread(p) for p in pngs], f"{FIG_DIR}/fig4_{var}_bias_{lead}_{season}_1999.png")
+        af.triple_figure(*[mpimg.imread(p) for p in pngs], f"{out}/fig4_{var}_bias_{lead}_{season}_1999.png")
         plt.close("all")
         return f"{season} {lead} ok"
     except Exception as e:

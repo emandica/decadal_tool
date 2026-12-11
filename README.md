@@ -59,14 +59,31 @@ Ogni figura nasce da una **coppia** di notebook:
 | Fig. 3 | `bias/03-Fig3_global_bias_tas` (calcolo: `03-global_bias_tas`) | Bias globale della temperatura (tas) |
 | Fig. 4 | `bias/04-Fig4_BIAS_plot` (calcolo: `04-BIAS`) | Mappe di bias dal 1999 per combinazione di lead year: CTRL, SENS e differenza SENS − CTRL (bootstrap a blocchi), scala comune a tutte le combinazioni |
 | Fig. 5 | `skill/05-Serie_temporale_anomalie` · `05-Fig5_global_acc` (calcolo: `05-global_acc`) | Serie temporali delle anomalie / ACC di media d'area per lead time e per combinazioni di lead year (con significatività bootstrap) |
-| Mappe ACC | `skill/ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe di ACC (anomaly correlation) per tutti i casi calcolati (variabile, stagione o annuale, lead): CTRL, SENS e differenza SENS − CTRL con significatività (p-value e bootstrap a blocchi), composito `fig_acc_{var}_{stag}_{lead}_1999.png` in `FIG_DIR_2025`; i tre pannelli coprono la stessa area (dove c'è l'ACC sia di CTRL sia di SENS); albedo solo su terra. `seasonal_ACC_calculation` calcola in un solo lancio tutti i casi della lista `CASES` (funzioni in `seasonal_acc_lib.py`) |
-| Regressioni | `cover_regression/01`–`07` (calcolo e figure nello stesso notebook) | Delta skill (tas, albedo, neve) vs delta cover (cvh, cvl, cvt = cvh + cvl), albedo vs neve: mappe di slope / r per pixel e scatter sul box Siberia; figure in una sottocartella per notebook |
+| Mappe ACC | `skill/ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe di ACC (anomaly correlation) per tutti i casi calcolati (variabile, stagione o annuale, lead): CTRL, SENS e differenza SENS − CTRL con significatività (p-value e bootstrap a blocchi), composito `fig_acc_{var}_{stag}_{lead}_1999.png` in `skill/mappe_acc/`; i tre pannelli coprono la stessa area (dove c'è l'ACC sia di CTRL sia di SENS); albedo solo su terra. `seasonal_ACC_calculation` calcola in un solo lancio tutti i casi della lista `CASES` (funzioni in `seasonal_acc_lib.py`) |
+| Regressioni | `cover_regression/01`–`07` (calcolo e figure nello stesso notebook) | Delta skill (tas, albedo, neve) vs delta cover (cvh, cvl, cvt = cvh + cvl), albedo vs neve: mappe di slope / r per pixel e scatter sul box Siberia; figure in `regressioni/<sottocartella del notebook>/` |
 | Meccanismo | `cover_mechanism/01-Fig_mean_state_delta` (calcolo: `01-mean_state_delta`) | Differenze di stato medio SENS − CTRL per stagione e lead (vegetazione, albedo, neve, tas): mappe (in quella della neve ghiacciai e calotte, con neve > 1 m tutto l'anno, in grigio; albedo solo su terra; LAI con la stessa maschera di Fig. 1-2, anche nelle relazioni), relazioni tra pixel per classi di Δcover (con / senza neve, fasce di latitudine, box Siberia) con intervalli bootstrap, coerenza tra lead |
 | Suppl. | `altre_figure/`, `seasons/` | Cover, LAI e varianti stagionali (LAI con la stessa maschera di Fig. 1-2) |
 
 > I notebook seguono in gran parte la convenzione `NN-<nome>` (calcolo) + `NN-FigN_<nome>`
 > (plotting); alcuni ausiliari (es. `ACC_plot`, `yearly_ACC_calculation`) hanno nomi propri.
 > Ogni notebook scrive il proprio log in `<nome-notebook>.log` (non versionato).
+
+### Cartelle delle figure
+
+Tutte le figure stanno in `FIG_DIR` (`figure-decadale/`), in una sottocartella per
+figura; i nomi dei file (`fig1_...`, `fig4_...`) indicano la figura. Le
+sottocartelle sono elencate in `config.FIG_SUB` e ogni notebook di plotting scrive
+solo nella sua, con `fig_dir("bias/mappe")`, che la crea se manca. Le mappe ACC,
+prima in `02-confess/figures_2025`, sono in `skill/mappe_acc/`.
+
+```
+figure-decadale/
+  vegetazione/   std/ (Fig. 1)   std_stagionale/   trend/ (Fig. 2)   trend_stagionale/   periodo_intero/ (altre_figure)
+  bias/          bias_globale/ (Fig. 3)   bias_globale_stagionale/   mappe/ (Fig. 4)   mappe_stagionali/
+  skill/         acc_globale/ (Fig. 5)   acc_globale_stagionale/   mappe_acc/   serie_anomalie/
+  meccanismo/
+  regressioni/   01_adapted/ ... 07_cover_total/   01_adapted_seasons/   02_literal_seasons/
+```
 
 ## Significatività della differenza SENS − CTRL
 
