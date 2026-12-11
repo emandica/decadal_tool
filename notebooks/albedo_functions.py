@@ -243,27 +243,28 @@ def cdf_matching_single(obs, start, mid_1, mid_2, end, type='post'):
     return xr.concat([obs_a, obs_b], dim='time')
     
 ##################################################################################
-def detrend_dim(da, deg=1):
-    """
-    Detrend a dataset along a single dimension using polynomial regression.
+def detrend_dim(da, deg=1, dim='time'):
+    """Toglie lungo 'dim' il polinomio di grado deg (di base la retta) ai
+    minimi quadrati, ignorando i NaN; ritorna i residui con le coordinate di
+    partenza. Usata per l'ACC senza trend (skill/05-global_acc,
+    seasons/acc_seasons_lib), come l'ACC "after removing a linear trend" di
+    Bilbao et al. 2021 (ESD 12, 173-196).
 
-    Parameters:
-    da (xarray.DataArray or xarray.Dataset): Dataset to be detrended.
-    deg (int, optional): Degree of the polynomial for detrending. Defaults to 1 (linear).
-
-    Returns:
-    xarray.DataArray or xarray.Dataset: Detrended dataset.
-    """
-    # Perform polynomial fit along the 'time' dimension
-    p = da.polyfit('time', deg=deg)
-    
-    # Compute the fitted values
-    fit = xr.polyval(da.time, p.polyfit_coefficients)
-
-    # Detrend by subtracting the fitted values
-    detrended_da = da - fit
-    
-    return detrended_da
+    Se 'dim' sono date, il tempo entra in anni trascorsi dalla prima data
+    (giorni / 365.25), non come date: con le date polyfit e polyval di xarray
+    lavorano su nanosecondi (~1e18) e, a seconda della versione, non con la
+    stessa origine. Se sono numeri (es. anni) si usano cosi'. da: DataArray o
+    Dataset (si detrendizzano le variabili che hanno 'dim')."""
+    if isinstance(da, xr.Dataset):
+        return da.map(lambda v: detrend_dim(v, deg, dim) if dim in v.dims else v)
+    t = da[dim].values
+    if np.issubdtype(t.dtype, np.datetime64):
+        x = (t - t[0]) / np.timedelta64(1, 'D') / 365.25
+    else:
+        x = np.asarray(t, dtype=float)
+    num = da.assign_coords({dim: x})
+    coeffs = num.polyfit(dim, deg=deg, skipna=True).polyfit_coefficients
+    return (num - xr.polyval(num[dim], coeffs)).assign_coords({dim: da[dim]})
     
 ##################################################################################
 def DJF_seasonal_mean(dset):

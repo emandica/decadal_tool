@@ -58,7 +58,7 @@ Ogni figura nasce da una **coppia** di notebook:
 | Fig. 2 | `vegetation/02-Fig2_lai_trend` · `02-Fig2_cv_trend` (calcolo: `02-vegetation_trend`) | Trend delle stesse variabili (stessa maschera del LAI) |
 | Fig. 3 | `bias/03-Fig3_global_bias_tas` (calcolo: `03-global_bias_tas`) | Bias globale della temperatura (tas) |
 | Fig. 4 | `bias/04-Fig4_BIAS_plot` (calcolo: `04-BIAS`) | Mappe di bias dal 1999 per combinazione di lead year: CTRL, SENS e differenza SENS − CTRL (bootstrap a blocchi), scala comune a tutte le combinazioni |
-| Fig. 5 | `skill/05-Serie_temporale_anomalie` · `05-Fig5_global_acc` (calcolo: `05-global_acc`) | Serie temporali delle anomalie / ACC di media d'area per lead time e per combinazioni di lead year (con significatività bootstrap) |
+| Fig. 5 | `skill/05-Serie_temporale_anomalie` · `05-Fig5_global_acc` (calcolo: `05-global_acc`) | Serie temporali delle anomalie / ACC di media d'area per lead time e per combinazioni di lead year, con e senza trend lineare (`_detr`); box pieni dove la differenza SENS − CTRL è significativa (bootstrap), sbiaditi altrimenti, come il bias |
 | Mappe ACC | `skill/ACC_plot` (calcolo: `yearly_ACC_calculation` · `seasonal_ACC_calculation`) | Mappe di ACC (anomaly correlation) per tutti i casi calcolati (variabile, stagione o annuale, lead): CTRL, SENS e differenza SENS − CTRL con significatività (p-value e bootstrap a blocchi), composito `fig_acc_{var}_{stag}_{lead}_1999.png` in `skill/mappe_acc/`; i tre pannelli coprono la stessa area (dove c'è l'ACC sia di CTRL sia di SENS); albedo solo su terra. `seasonal_ACC_calculation` calcola in un solo lancio tutti i casi della lista `CASES` (funzioni in `seasonal_acc_lib.py`) |
 | Regressioni | `cover_regression/01`–`07` (calcolo e figure nello stesso notebook) | Delta skill (tas, albedo, neve) vs delta cover (cvh, cvl, cvt = cvh + cvl), albedo vs neve: mappe di slope / r per pixel e scatter sul box Siberia; figure in `regressioni/<sottocartella del notebook>/` |
 | Meccanismo | `cover_mechanism/01-Fig_mean_state_delta` (calcolo: `01-mean_state_delta`) | Differenze di stato medio SENS − CTRL per stagione e lead (vegetazione, albedo, neve, tas): mappe (in quella della neve ghiacciai e calotte, con neve > 1 m tutto l'anno, in grigio; albedo solo su terra; LAI con la stessa maschera di Fig. 1-2, anche nelle relazioni), relazioni tra pixel per classi di Δcover (con / senza neve, fasce di latitudine, box Siberia) con intervalli bootstrap, coerenza tra lead |
@@ -108,6 +108,28 @@ unico pool, anni fissi), conservato come alternativa ma mal calibrato (12–20% 
 falsi positivi). Le funzioni stanno in `albedo_functions.py` (`block_bootstrap_*`
 e le vecchie `bootstrap_*`) e salvano i file nello stesso formato, quindi i
 notebook di plotting non dipendono dal metodo scelto.
+
+## ACC con e senza trend
+
+L'ACC di media d'area (`skill/05-global_acc`, `seasons/05-global_acc_seasons`)
+usa, per ogni lead, tutte le inizializzazioni che hanno l'osservazione dal 1999:
+il periodo verificato si sposta quindi con il lead (come in Bilbao et al. 2021,
+ESD 12, 173–196, per EC-Earth3: "the longest period available for each forecast
+year"). Con il riscaldamento il trend contenuto nel periodo cambia con il lead e
+pesa sull'ACC: i lead alti, che arrivano al 2017–2018, ne hanno di più. Per
+questo i due notebook di calcolo hanno nella cella dei parametri
+
+```python
+DETREND = (False, True)   # ACC con il trend e senza trend lineare
+```
+
+e scrivono anche l'ACC senza trend: alle anomalie di ogni membro e di ERA5 si
+toglie la retta nel tempo (`af.detrend_dim`) prima della correlazione e del
+bootstrap. I file e le figure senza trend hanno `_detr` dopo `acc` (es.
+`a1ua_tas_lead_0_1x1_global_acc_detr_em_1999.nc`, `fig5_tas_acc_detr_1999.png`);
+quelli con il trend hanno i nomi di sempre. Le figure (`05-Fig5_global_acc`,
+`seasons/05-Figx5_global_acc_seasons`) hanno lo stesso `DETREND` e fanno una
+serie per ciascuna versione.
 
 ## Ambiente
 

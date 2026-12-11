@@ -21,12 +21,20 @@ stagioni:
 - combinazioni: date comuni con af.season_window_time (con finestre pari ERA5
   e' datato ~6 mesi dopo il modello), poi abbinamento per anno solare, dal 1999.
 In entrambi i casi CTRL, SENS ed ERA5 si riducono alle stagioni in comune prima
-delle anomalie.
+delle anomalie. Per ogni lead si usano tutte le stagioni disponibili, quindi il
+periodo verificato si sposta con il lead (come Bilbao et al. 2021 per EC-Earth3:
+"the longest period available for each forecast year").
+
+Senza trend (detrend=True): alle anomalie di ogni serie (membri ed ERA5) si
+toglie la retta nel tempo (af.detrend_dim) prima della correlazione e del
+bootstrap, sugli stessi anni. Toglie la parte di ACC dovuta al trend, che
+cambia con il periodo verificato e quindi con il lead.
 
 Nomi di uscita (in save_path):
-  {exp}_{var}_{tag}_1x1_global_acc[_em][_land|_ocean]_{season}_1999.nc   (variabile var)
-  {sens}-{ctrl}_{var}_{tag}_1x1_global_accsig[_land|_ocean]_{season}_1999.nc  (variabile 'sig', 1 = significativa)
-con tag = 'lead_{k}' (lead singolo, nomi di sempre) o 'leadyears_{y1}-{y2}'.
+  {exp}_{var}_{tag}_1x1_global_acc[_detr][_em][_land|_ocean]_{season}_1999.nc   (variabile var)
+  {sens}-{ctrl}_{var}_{tag}_1x1_global_accsig[_detr][_land|_ocean]_{season}_1999.nc  (variabile 'sig', 1 = significativa)
+con tag = 'lead_{k}' (lead singolo, nomi di sempre) o 'leadyears_{y1}-{y2}', e
+'_detr' per l'ACC senza trend.
 """
 import os
 import sys
@@ -72,12 +80,17 @@ def tag(label):
     return f"leadyears_{label}" if "-" in str(label) else f"lead_{label}"
 
 
-def acc_file(save_path, exp, var, label, season, suff="", em=False):
-    return f"{save_path}/{exp}_{var}_{tag(label)}_1x1_global_acc{'_em' if em else ''}{suff}_{season}_1999.nc"
+def _detr(detrend):
+    return "_detr" if detrend else ""
 
 
-def sig_file(save_path, exp_sens, exp_ctrl, var, label, season, suff=""):
-    return f"{save_path}/{exp_sens}-{exp_ctrl}_{var}_{tag(label)}_1x1_global_accsig{suff}_{season}_1999.nc"
+def acc_file(save_path, exp, var, label, season, suff="", em=False, detrend=False):
+    return (f"{save_path}/{exp}_{var}_{tag(label)}_1x1_global_acc{_detr(detrend)}"
+            f"{'_em' if em else ''}{suff}_{season}_1999.nc")
+
+
+def sig_file(save_path, exp_sens, exp_ctrl, var, label, season, suff="", detrend=False):
+    return f"{save_path}/{exp_sens}-{exp_ctrl}_{var}_{tag(label)}_1x1_global_accsig{_detr(detrend)}{suff}_{season}_1999.nc"
 
 
 def labels_for(season):
@@ -104,11 +117,12 @@ def _region_mean(da, mask):
     return af.global_average(da if mask is None else af.land_seas_mask(da, mask))
 
 
-def _acc_regions(ctrl, sens, era, var, era_var, bootstrap):
+def _acc_regions(ctrl, sens, era, var, era_var, bootstrap, detrend=False):
     """ACC per membro e della media d'ensemble (CTRL e SENS) e significativita'
     della differenza SENS - CTRL, per globale/land/ocean. Le anomalie sono
     rispetto alla media nel tempo di ciascuna serie, come nella versione
-    annuale. Correlazione di Pearson con xr.corr (= xs.pearson_r)."""
+    annuale; con detrend=True senza la retta nel tempo (af.detrend_dim, per
+    ogni membro e per ERA5). Correlazione di Pearson con xr.corr (= xs.pearson_r)."""
     acc_sig = af.block_bootstrap_acc_significance if bootstrap == "block" else af.bootstrap_acc_significance
     out = {}
     for suff, mask in DOMAINS:
@@ -116,6 +130,8 @@ def _acc_regions(ctrl, sens, era, var, era_var, bootstrap):
         s = _region_mean(sens[var], mask)
         e = _region_mean(era[era_var], mask)
         ca, sa, ea = c - c.mean("time"), s - s.mean("time"), e - e.mean("time")
+        if detrend:
+            ca, sa, ea = af.detrend_dim(ca), af.detrend_dim(sa), af.detrend_dim(ea)
         out[suff] = {
             "ctrl": xr.corr(ea, ca, dim="time"),
             "sens": xr.corr(ea, sa, dim="time"),
@@ -126,15 +142,15 @@ def _acc_regions(ctrl, sens, era, var, era_var, bootstrap):
     return out
 
 
-def _save(out, var, exp_ctrl, exp_sens, label, season, save_path):
+def _save(out, var, exp_ctrl, exp_sens, label, season, save_path, detrend=False):
     files = []
     for suff, r in out.items():
         for exp, key in ((exp_ctrl, "ctrl"), (exp_sens, "sens")):
             for em in (False, True):
-                f = acc_file(save_path, exp, var, label, season, suff, em)
+                f = acc_file(save_path, exp, var, label, season, suff, em, detrend)
                 r[key + ("_em" if em else "")].to_dataset(name=var).to_netcdf(f)
                 files.append(f)
-        f = sig_file(save_path, exp_sens, exp_ctrl, var, label, season, suff)
+        f = sig_file(save_path, exp_sens, exp_ctrl, var, label, season, suff, detrend)
         xr.DataArray(r["sig"], name="sig").to_netcdf(f)
         files.append(f)
     return files
@@ -184,36 +200,52 @@ def _load_leadyears(var, era_var, exp_ctrl, exp_sens, y1, y2, season):
     return _common(ctrl, sens, era, f"{season} {lead}")
 
 
-def _summary(out, n):
+def _summary(out, detrend):
     g = out[""]
     star = " *" if g["sig"] else ""
-    return (f"{n} stagioni; ACC media d'ensemble globale CTRL {float(g['ctrl_em']):.2f} "
+    return (f"{'senza trend' if detrend else 'ACC'} CTRL {float(g['ctrl_em']):.2f} "
             f"SENS {float(g['sens_em']):.2f}{star}")
+
+
+def _compute_all(ctrl, sens, era, var, era_var, exp_ctrl, exp_sens, label, season, save_path, bootstrap, detrends):
+    """ACC con e/o senza trend (detrends, es. (False, True)) sugli stessi dati
+    letti una volta. Ritorna (tutti i file scritti esistono, riassunto)."""
+    files, parts = [], []
+    for detrend in detrends:
+        out = _acc_regions(ctrl, sens, era, var, era_var, bootstrap, detrend)
+        files += _save(out, var, exp_ctrl, exp_sens, label, season, save_path, detrend)
+        parts.append(_summary(out, detrend))
+    ok = all(os.path.exists(f) for f in files)
+    return ok, f"{ctrl.sizes['time']} stagioni; media d'ensemble globale: {'; '.join(parts)}"
 
 
 def run_one_single(args):
     """Adattatore per Pool.imap_unordered (lead singolo): ritorna una stringa di
-    esito invece di loggare su file (i processi spawn non condividono il log)."""
-    var, era_var, exp_ctrl, exp_sens, lead, season, save_path, bootstrap = args
+    esito invece di loggare su file (i processi spawn non condividono il log).
+    args = (var, era_var, exp_ctrl, exp_sens, lead, season, save_path,
+    bootstrap[, detrends]); detrends di base (False,): solo con il trend."""
+    var, era_var, exp_ctrl, exp_sens, lead, season, save_path, bootstrap, *rest = args
+    detrends = tuple(rest[0]) if rest else (False,)
     try:
         ctrl, sens, era = _load_single(var, era_var, exp_ctrl, exp_sens, lead, season, save_path)
-        out = _acc_regions(ctrl, sens, era, var, era_var, bootstrap)
-        files = _save(out, var, exp_ctrl, exp_sens, lead, season, save_path)
-        ok = all(os.path.exists(f) for f in files)
-        return f"{season} lead{lead} {'ok' if ok else 'ATTENZIONE: file non trovato dopo il salvataggio'} ({_summary(out, ctrl.sizes['time'])})"
+        ok, txt = _compute_all(ctrl, sens, era, var, era_var, exp_ctrl, exp_sens, lead, season,
+                               save_path, bootstrap, detrends)
+        return f"{season} lead{lead} {'ok' if ok else 'ATTENZIONE: file non trovato dopo il salvataggio'} ({txt})"
     except Exception as e:
         return f"{season} lead{lead} ERRORE: {type(e).__name__}: {e}"
 
 
 def run_one(args):
-    """Adattatore per Pool.imap_unordered (combinazione di lead year y1-y2)."""
-    var, era_var, exp_ctrl, exp_sens, y1, y2, season, save_path, bootstrap = args
+    """Adattatore per Pool.imap_unordered (combinazione di lead year y1-y2).
+    args = (var, era_var, exp_ctrl, exp_sens, y1, y2, season, save_path,
+    bootstrap[, detrends])."""
+    var, era_var, exp_ctrl, exp_sens, y1, y2, season, save_path, bootstrap, *rest = args
+    detrends = tuple(rest[0]) if rest else (False,)
     lead = f"{y1}-{y2}"
     try:
         ctrl, sens, era = _load_leadyears(var, era_var, exp_ctrl, exp_sens, y1, y2, season)
-        out = _acc_regions(ctrl, sens, era, var, era_var, bootstrap)
-        files = _save(out, var, exp_ctrl, exp_sens, lead, season, save_path)
-        ok = all(os.path.exists(f) for f in files)
-        return f"{season} {lead} {'ok' if ok else 'ATTENZIONE: file non trovato dopo il salvataggio'} ({_summary(out, ctrl.sizes['time'])})"
+        ok, txt = _compute_all(ctrl, sens, era, var, era_var, exp_ctrl, exp_sens, lead, season,
+                               save_path, bootstrap, detrends)
+        return f"{season} {lead} {'ok' if ok else 'ATTENZIONE: file non trovato dopo il salvataggio'} ({txt})"
     except Exception as e:
         return f"{season} {lead} ERRORE: {type(e).__name__}: {e}"
